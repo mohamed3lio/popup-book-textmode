@@ -318,11 +318,23 @@ export function renderSceneRay(t, frame) {
           if (secF < 0.10 || secF > 0.92 || rowF < 0.14) { c = [1.0, 0.82, 0.42]; lum = 1.5; }
         } else { c = [1.0, 0.82, 0.42]; lum = 1.5; }
       } else if (mat === 2) {
-        c = MOSS;
-        const m = (hash(Math.round(px / 9), Math.round(pz / 9), 3) % 100) / 100;
-        if (m > 0.93) { c = [0.95, 0.55, 0.62]; lum *= 1.15; }
-        else if (m > 0.78) { c = [0.42, 0.58, 0.26]; lum *= 1.1; }
-        else { lum *= 0.85 + 0.4 * m; }
+        // base: mossy stone. Moss and flowers only on up-facing surfaces, stone on the sides
+        const m = (hash(Math.round(px / 6), Math.round(py / 6) + 97, Math.round(pz / 6)) % 1000) / 1000;
+        const up = clamp(n[1], 0, 1);
+        if (py < -118) {
+          // stone lip along the bottom edge of the base
+          c = [0.30, 0.28, 0.26];
+          lum *= 0.55 + 0.35 * m;
+        } else if (up > 0.42 || m > 0.72) {
+          c = [0.24 + 0.16 * m, 0.40 + 0.18 * m, 0.16 + 0.10 * m];
+          lum *= 0.80 + 0.45 * m;
+          if (m > 0.962) { c = [0.98, 0.52, 0.62]; lum *= 1.5; }
+          else if (m > 0.94) { c = [0.92, 0.30, 0.44]; lum *= 1.3; }
+          else if (m > 0.905) { c = [0.55, 0.70, 0.30]; lum *= 1.15; }
+        } else {
+          c = [0.34, 0.31, 0.28];
+          lum *= 0.62 + 0.30 * m;
+        }
       } else if (mat === 3) {
         // hair strands: alternating bright and dark ribbons with a wave
         const strand = Math.sin(px * 0.22 + py * 0.045 + Math.sin(py * 0.03) * 3.2);
