@@ -201,17 +201,6 @@ function towerSDF(px, py, pz, t) {
     }
   }
 
-  const L = lanterns();
-  for (let i = 0; i < L.length; i++) {
-    const l = L[i];
-    const born = 6.6 + i * 0.28;
-    const on = clamp((t - born) / 0.6, 0, 1);
-    if (on <= 0) continue;
-    const sc = l[3] * 1.35;
-    const lx = l[0] * 1.1 + 8 * Math.sin(t * 0.8 + i), ly = l[1] + t * 3.2, lz = l[2];
-    const c = sdBox(px - lx, py - ly, pz - lz, 15 * sc, 20 * sc, 15 * sc, 6);
-    if (c < d) { d = c; mat = 4; }
-  }
   return [d, mat];
 }
 
@@ -229,6 +218,104 @@ const STONE = [0.52, 0.44, 0.34], ROOFC = [0.42, 0.36, 0.46], MOSS = [0.30, 0.42
 const HAIRC = [0.95, 0.62, 0.22], LAMPC = [1.0, 0.62, 0.20];
 const LIGHT = (() => { const v = [-0.42, 0.72, 0.55]; const n = Math.hypot(...v); return v.map((x) => x / n); })();
 
+
+// ---- lanterns, ported from the reel's own lantern(int k) (recovered source, line 720) ----
+const smoothstep = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+const rnd1 = (s) => { const x = Math.sin(s * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
+
+function splatGlyph(img, grid, gx, gy, r, g, b, gain, frame) {
+  if (gx < 0 || gy < 0 || gx >= grid.cols || gy >= grid.rows) return;
+  const gi = hash(gx, gy, frame) % NC;
+  const off = grid.offs[gi], wt = grid.wts[gi];
+  const base = (gy * grid.ch) * W + gx * grid.cw;
+  for (let k = 0; k < off.length; k++) {
+    const p = (base + off[k]) * 3, w = wt[k] * gain;
+    img[p] += w * r; img[p + 1] += w * g; img[p + 2] += w * b;
+  }
+}
+
+function drawLanterns(img, cam, t, frame, grid) {
+  const cw = grid.cw, ch = grid.ch;
+  const GILT = [1.0, 0.84, 0.42], COPPER = [0.85, 0.42, 0.18];
+  for (let k = 0; k < 21; k++) {
+    const seed = 1184 + k * 759, bank = k % 3, row = (k / 3) | 0;
+    const tiny = row > 7;
+    let far = tiny ? 0.38 * rnd1(seed) : 0.41 + 0.575 * rnd1(seed);
+    if (k === 14 || k === 9 || k === 4) far = 0.98;
+    const phase = Math.PI * 2 * rnd1(seed + 4);
+    const gap = 0.952 * row + 0.184 * bank + 0.31 * rnd1(seed + 84);
+    const start = tiny ? 6.18 + 6.38 * rnd1(seed + 19) : 5.96 + gap + (bank === 1 ? 0.23 : 0);
+    const age = Math.max(0, t - start);
+    if (age <= 0.001) continue;
+    const heat = smoothstep(0.06, 0.62, age);
+    const pace = 108 + 13 * rnd1(seed + 41);
+    const flicker = 0.91 + 0.11 * Math.sin(t * 4.31 + phase) + 0.064 * Math.sin(t * 3.1 + phase * 2);
+    const lift = age * pace * (0.76 + 0.24 * smoothstep(0, 1.4, age));
+    let x = bank === 0 ? -386 : bank === 1 ? 187 : 341;
+    x += 72 * (rnd1(seed + 498) - 0.5);
+    const z = -348 + 520 * far;
+    const depth = Math.sin(0.64 * age + phase);
+    const sway = 21 * depth + 8 * Math.sin(0.83 * age + 0.35 * phase);
+    const hub = [x + sway, 49 + lift + 12 * Math.sin(0.91 * age + phase), z];
+    const size = (5.31 + 21 * far * far) * (0.57 + 0.54 * rnd1(seed + 3));
+    const radius = size * 0.52;
+    const tilt = 0.12 * Math.sin(t * 1.62 + phase);
+    const rows = 5 + ((size * 0.46) | 0), cols = 6 + ((size * 0.94) | 0);
+    const ct = Math.cos(tilt), st = Math.sin(tilt);
+    for (let j = 0; j <= rows; j++) {
+      const v = j / rows;
+      const swell = 0.77 + 0.24 * Math.sin(v * 2.43);
+      const yy = radius * (v - 0.5) * 2.59;
+      for (let i = 0; i < cols; i++) {
+        const f = 3.72 * (i / (cols - 1) - 0.5);
+        const pleat = 0.86 + 0.14 * Math.sin(13 * f);
+        const flame = 1.04 - 0.63 * v + 0.35 * Math.cos(f) * Math.cos(f);
+        const nx = Math.sin(f) * swell * radius, nz = Math.cos(f) * swell * radius;
+        const ry = yy * ct - nz * st, rz = yy * st + nz * ct;
+        const wx = hub[0] + nx, wy = hub[1] + ry, wz = hub[2] + rz;
+        const dx = wx - cam.eye[0], dy = wy - cam.eye[1], dz = wz - cam.eye[2];
+        const zc = dx * cam.fwd[0] + dy * cam.fwd[1] + dz * cam.fwd[2];
+        if (zc < 40) continue;
+        const sx = cam.cx + cam.f * (dx * cam.right[0] + dy * cam.right[1] + dz * cam.right[2]) / zc;
+        const sy = cam.cy - cam.f * (dx * cam.upv[0] + dy * cam.upv[1] + dz * cam.upv[2]) / zc;
+        const weight = (0.42 + 0.61 * far) * (0.56 + 0.44 * heat);
+        let ink;
+        if (j === 0 || j === rows) ink = j === 0 ? GILT : COPPER;
+        else {
+          const pr = (565 / 255) * (1 - v) + (276 / 255) * v;
+          const pg = (312 / 255) * (1 - v) + (51 / 255) * v;
+          const pb = (89 / 255) * (1 - v) + (11 / 255) * v;
+          const s2 = flame * pleat * flicker * 0.62;
+          ink = [pr * s2, pg * s2, pb * s2];
+        }
+        const g = weight * 1.15;
+        splatGlyph(img, grid, (sx / cw) | 0, (sy / ch) | 0, ink[0] * g, ink[1] * g, ink[2] * g, 1.0, frame);
+      }
+    }
+    const hdx = hub[0] - cam.eye[0], hdy = hub[1] - cam.eye[1], hdz = hub[2] - cam.eye[2];
+    const hz = hdx * cam.fwd[0] + hdy * cam.fwd[1] + hdz * cam.fwd[2];
+    if (hz > 40) {
+      const hsx = cam.cx + cam.f * (hdx * cam.right[0] + hdy * cam.right[1] + hdz * cam.right[2]) / hz;
+      const hsy = cam.cy - cam.f * (hdx * cam.upv[0] + hdy * cam.upv[1] + hdz * cam.upv[2]) / hz;
+      const base = radius * cam.f / hz;
+      const glows = [[2.37, 0.30, 0.11, 0.016], [1.27, 0.45, 0.24, 0.055]];
+      for (const [rm, gr, gg, gb] of glows) {
+        const rr = base * rm;
+        const y0 = Math.max(0, ((hsy - rr * 2.2) / ch) | 0), y1 = Math.min(grid.rows, ((hsy + rr * 2.2) / ch) | 0);
+        const x0 = Math.max(0, ((hsx - rr * 2.2) / cw) | 0), x1 = Math.min(grid.cols, ((hsx + rr * 2.2) / cw) | 0);
+        for (let gy2 = y0; gy2 < y1; gy2++) {
+          for (let gx2 = x0; gx2 < x1; gx2++) {
+            const px2 = (gx2 + 0.5) * cw - hsx, py2 = (gy2 + 0.5) * ch - hsy;
+            const e = Math.exp(-(px2 * px2 + py2 * py2) / (rr * rr * 0.9));
+            const a = e * flicker * heat * 6.0;
+            if (a > 0.012) splatGlyph(img, grid, gx2, gy2, gr * a, gg * a, gb * a, 1.0, frame);
+          }
+        }
+      }
+    }
+  }
+}
+
 export function renderSceneRay(t, frame) {
   const cam = camera(t);
   const grid = GRID_FINE;
@@ -244,22 +331,6 @@ export function renderSceneRay(t, frame) {
     glow, warm, purple, spread: 1.0 + 0.35 * ease(seg(t, 6.0, 9.0)),
   });
 
-  const LANT_POS = lanterns();
-  const lx = new Float32Array(LANT_POS.length), ly = new Float32Array(LANT_POS.length);
-  const lr = new Float32Array(LANT_POS.length), lw = new Float32Array(LANT_POS.length);
-  for (let i = 0; i < LANT_POS.length; i++) {
-    const l = LANT_POS[i];
-    const born = 6.6 + i * 0.28;
-    const on = clamp((t - born) / 0.6, 0, 1);
-    const p = [l[0] * 1.1 + 8 * Math.sin(t * 0.8 + i), l[1] + t * 3.2, l[2]];
-    const dxp = p[0] - cam.eye[0], dyp = p[1] - cam.eye[1], dzp = p[2] - cam.eye[2];
-    const zc = dxp * cam.fwd[0] + dyp * cam.fwd[1] + dzp * cam.fwd[2];
-    if (zc < 30) { lw[i] = 0; continue; }
-    lx[i] = cam.cx + cam.f * (dxp * cam.right[0] + dyp * cam.right[1] + dzp * cam.right[2]) / zc;
-    ly[i] = cam.cy - cam.f * (dxp * cam.upv[0] + dyp * cam.upv[1] + dzp * cam.upv[2]) / zc;
-    lr[i] = 26 + 700 / zc;
-    lw[i] = on;
-  }
   const ex = cam.eye[0], ey = cam.eye[1], ez = cam.eye[2];
   const [fx, fy, fz] = cam.fwd, [rx, ry, rz] = cam.right, [ux, uy, uz] = cam.upv;
   const f = cam.f, ccx = cam.cx, ccy = cam.cy;
@@ -285,27 +356,7 @@ export function renderSceneRay(t, frame) {
         tt += Math.max(1.5, r[0] * 0.85);
         if (tt > 6000) break;
       }
-      let halo = 0;
-      for (let i = 0; i < lx.length; i++) {
-        if (lw[i] <= 0) continue;
-        const ddx = sx - lx[i], ddy = sy - ly[i];
-        const d2 = ddx * ddx + ddy * ddy;
-        const rr = lr[i];
-        halo += lw[i] * Math.exp(-d2 / (rr * rr));
-      }
-      if (!hit) {
-        if (halo > 0.16) {
-          const g0 = hash(gx, gy, frame) % NC;
-          const off0 = grid.offs[g0], wt0 = grid.wts[g0];
-          const base0 = (gy * ch) * W + gx * cw;
-          const h = Math.min(1.6, halo) * 0.55;
-          for (let k = 0; k < off0.length; k++) {
-            const p = (base0 + off0[k]) * 3, w = wt0[k];
-            img[p] += w * 1.0 * h; img[p + 1] += w * 0.55 * h; img[p + 2] += w * 0.18 * h;
-          }
-        }
-        continue;
-      }
+      if (!hit) continue;
 
       const px = ex + dx * tt, py = ey + dy * tt, pz = ez + dz * tt;
       const n = normalAt(px, py, pz, t);
@@ -408,6 +459,7 @@ export function renderSceneRay(t, frame) {
       }
     }
   }
+  drawLanterns(img, cam, t, frame, grid);
   bloom(img, 0.90, [0.30, 0.24, 0.0]);
   return img;
 }
