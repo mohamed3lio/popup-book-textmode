@@ -6,11 +6,11 @@ import { lanternList, seed } from './scene.js';
 
 // Layout solved from the reel's pixel measurements (see MEASURE.md).
 export const L = {
-  TY1: 348, LY0: 348, LY1: 497,
-  RY0: 497, RY1: 571,
+  TY1: 348, LY0: 348, LY1: 566,
+  RY0: 566, RY1: 646,
   R0: 72, R1: 42,
-  KR: 132, RR: 200,
-  BASE_HX: 248, BASE_HZ: 178, BASE_HY: 120,
+  KR: 126, RR: 156,
+  BASE_HX: 208, BASE_HZ: 152, BASE_HY: 74,
 };
 const { TY1, LY0, LY1, RY0, RY1, R0, R1, KR, RR, BASE_HX, BASE_HZ, BASE_HY } = L;
 
@@ -101,25 +101,20 @@ function bookSDF(px, py, pz, t) {
   const openT = ease(seg(t, 4.05, 5.35));
   const vis = ease(seg(t, 3.30, 4.05));
   if (vis <= 0.01) return [1e9, 5];
-  const hy = -196;
+  const top = -44, bot = -168;
   let best = 1e9, bm = 5;
-  // spine
-  const sp = sdBox(px, py - hy, pz, 504, 46, 34, 6);
-  if (sp < best) { best = sp; bm = 6; }
-  for (let si = 0; si < 2; si++) {
-    const sgn = si === 0 ? 1 : -1;
-    const a = mix(1.42, 0.30, openT) * sgn;      // folded -> flat
-    const th = sgn * a;                          // inverse rotation about x
-    const ly = (py - hy) * Math.cos(th) - pz * Math.sin(th);
-    const lz = (py - hy) * Math.sin(th) + pz * Math.cos(th);
-    const pages = sdBox(px, ly, lz - sgn * 210, 500, 40, 210, 5);
-    if (pages < best) { best = pages; bm = 5; }
-    const cover = sdBox(px, ly - 56, lz - sgn * 218, 520, 22, 218, 6);
-    if (cover < best) { best = cover; bm = 6; }
-    // page block edge (the fanned sheets read as a stack)
-    const edge = sdBox(px, ly - 6, lz - sgn * 210, 488, 8, 202, 6);
-    if (edge < best) { best = edge; bm = 6; }
-  }
+  // page block between the two covers
+  const pages = sdBox(px, py - (top - 12 + bot + 10) / 2, pz, 186, Math.abs(bot + 10 - (top - 12)) / 2, 138, 4);
+  if (pages < best) { best = pages; bm = 5; }
+  // top cover
+  const covT = sdBox(px, py - (top - 5), pz, 196, 5, 148, 3);
+  if (covT < best) { best = covT; bm = 6; }
+  // bottom cover
+  const covB = sdBox(px, py - (bot + 5), pz, 196, 5, 148, 3);
+  if (covB < best) { best = covB; bm = 6; }
+  // spine seam down the middle of the fore edge
+  const seam = sdBox(px, py - ((top + bot) / 2), pz - 142, 6, (top - bot) / 2 - 8, 5, 2);
+  if (seam < best) { best = seam; bm = 6; }
   return [best + (1 - vis) * 900, bm];
 }
 
@@ -160,7 +155,7 @@ function scene(px, py, pz, t) {
 }
 
 function towerSDF(px, py, pz, t) {
-  let d = sdBox(px, py + BASE_HY - 176, pz, BASE_HX, BASE_HY, BASE_HZ, 86);
+  let d = sdBox(px, py + 60 - BASE_HY, pz, BASE_HX, BASE_HY, BASE_HZ, 58);
   let mat = 2;
 
   const shaft = sdCone(px, py - SHAFT_MID, pz, SHAFT_H, R0, R1);
@@ -169,6 +164,18 @@ function towerSDF(px, py, pz, t) {
   if (flare < d) { d = flare; mat = 0; }
   const keep = sdCone(px, py - KEEP_MID, pz, KEEP_H, KR, KR);
   if (keep < d) { d = keep; mat = 0; }
+  // lantern windows as geometry so they always read: gold arch + dark frame
+  for (const [ox, wf, hf] of [[0, 0.30, 0.62], [-0.68, 0.13, 0.50], [0.68, 0.13, 0.50]]) {
+    const wx = ox * KR, ww = wf * KR;
+    const yb = LY0 + (LY1 - LY0) * 0.10, yt = LY0 + (LY1 - LY0) * (0.10 + hf);
+    const fr = sdBox(px - wx, py - (yb + yt + ww * 0.5) / 2, pz - (KR - 2), ww + 5, (yt + ww * 0.5 - yb) / 2 + 5, 5, 4);
+    if (fr < d) { d = fr; mat = 9; }
+    const body = sdBox(px - wx, py - (yb + yt) / 2, pz - (KR - 5), ww, (yt - yb) / 2, 5, 2);
+    if (body < d) { d = body; mat = 8; }
+    const cap = sdEllipsoid(px - wx, py - yt, pz - (KR - 5), ww, ww * 0.95, 5);
+    if (cap < d) { d = cap; mat = 8; }
+  }
+
   const bandTop = Math.max(Math.abs(Math.hypot(px, pz) - (KR + 4)) - 6, Math.abs(py - (LY1 - 5)) - 5);
   if (bandTop < d) { d = bandTop; mat = 1; }
   const bandBot = Math.max(Math.abs(Math.hypot(px, pz) - (KR + 4)) - 6, Math.abs(py - (LY0 + 5)) - 5);
@@ -193,9 +200,9 @@ function towerSDF(px, py, pz, t) {
   const NS = 18;
   const ai = Math.floor(((ang + Math.PI) / (2 * Math.PI)) * NS);
   const hA = hash(ai, 3, 7) % 100, hB = hash(ai, 5, 9) % 100;
-  const jr = (hA / 100 - 0.42) * 96;
+  const jr = (hA / 100 - 0.42) * 66;
   const jy = (hB / 100) * 20;
-  const er = Math.hypot(px, pz) - (RR + 20 + jr);
+  const er = Math.hypot(px, pz) - (RR + 8 + jr);
   const ey2 = Math.abs(py - (RY0 + 4 - jy)) - 11;
   const eaveD = Math.max(er, ey2);
   if (eaveD < d) { d = eaveD; mat = 1; }
@@ -332,6 +339,7 @@ function drawLanterns(img, cam, t, frame, grid) {
 
 export function renderSceneRay(t, frame) {
   const cam = camera(t);
+  const az0 = Math.atan2(cam.eye[2], cam.eye[0]);
   const grid = GRID_FINE;
   const { cw, ch, cols, rows } = grid;
   const img = new Float32Array(SCENE_H * W * 3);
@@ -430,10 +438,14 @@ export function renderSceneRay(t, frame) {
       } else if (mat === 7) {
         c = [1.0, 0.80, 0.36];
         lum = 1.55 + 0.35 * Math.sin(py * 0.05 + t * 2.0);
+      } else if (mat === 8) {
+        c = [1.0, 0.74, 0.34]; lum = 1.9 + 0.5 * Math.sin(py * 0.09 + t * 1.5);
+      } else if (mat === 9) {
+        c = [0.22, 0.18, 0.15]; lum = 0.8;
       } else if (mat === 4) {
         c = LAMPC; lum = 1.7;
       } else {
-        c = STONE;
+        c = STONE; lum *= 0.95;
         if (py < LY0) {
           c = [0.30, 0.34, 0.22]; lum = 0.55;
           // vines climbing the shaft: the reel is heavily overgrown here
@@ -446,31 +458,37 @@ export function renderSceneRay(t, frame) {
         }
       }
 
-      if (mat === 0 && py > LY0 && py < LY1) {
-        // big arched opening on the front face with a warm interior and a figure
-        let dang = ang - Math.PI / 2;
-        if (dang > Math.PI) dang -= 2 * Math.PI;
-        if (dang < -Math.PI) dang += 2 * Math.PI;
+      if (mat === 0 && py > LY0 && py < LY1 && pz > -1e9) {
+        // three arched windows across the front of the lantern, gold light inside
+        let dAng = ang - az0;
+        if (dAng > Math.PI) dAng -= 2 * Math.PI;
+        if (dAng < -Math.PI) dAng += 2 * Math.PI;
+        const u = dAng / (Math.PI / 2);
+        let du = u, hw = 0.44, best = 9;
+        for (const [cu, w] of [[0, 0.44], [-0.72, 0.19], [0.72, 0.19]]) {
+          const d0 = u - cu;
+          if (Math.abs(d0) / w < best) { best = Math.abs(d0) / w; du = d0; hw = w; }
+        }
         const vy = (py - LY0) / (LY1 - LY0);
-        const halfW = 0.86;
-        const top = 0.80 + 0.17 * Math.sqrt(Math.max(0, 1 - Math.pow(dang / halfW, 2)));
-        const inArch = Math.abs(dang) < halfW && vy < top && vy > 0.10;
-        if (inArch) {
-          const edge = Math.min(1, Math.min(top - vy, (halfW - Math.abs(dang)) / halfW) * 6);
-          const grad = 0.55 + 0.75 * (1 - Math.abs(dang) / halfW) * (0.55 + 0.45 * vy);
+        const top = 0.60 + 0.33 * Math.sqrt(Math.max(0, 1 - Math.pow(du / hw, 2)));
+        if (Math.abs(du) < hw && vy < top && vy > 0.14) {
+          const edge = Math.min(1, Math.min(top - vy, (hw - Math.abs(du)) / hw) * 7);
+          const grad = 0.5 + 0.8 * (1 - Math.abs(du) / hw) * (0.5 + 0.5 * vy);
           c = [1.0, 0.72, 0.30];
-          lum = 1.15 + 1.45 * grad + 0.5 * edge;
-          // Rapunzel: a slim silhouette standing in the opening
-          const figW = 0.055, figTop = 0.52, figBot = 0.12;
-          const headD = Math.hypot((dang - 0.0) / 0.048, (vy - 0.55) / 0.070);
-          if ((Math.abs(dang) < figW && vy > figBot && vy < figTop) || headD < 1) {
-            c = [0.34, 0.17, 0.07]; lum = 0.62;
+          lum = 1.25 + 1.9 * grad + 0.7 * edge;
+          // slim figure standing in the middle window
+          if (hw > 0.3) {
+            const figW = 0.075, figTop = 0.50, figBot = 0.16;
+            const headD = Math.hypot((du) / 0.070, (vy - 0.53) / 0.085);
+            if ((Math.abs(du) < figW && vy > figBot && vy < figTop) || headD < 1) {
+              c = [0.30, 0.15, 0.06]; lum = 0.55;
+            }
           }
-          if (Math.abs(Math.sin(dang * 34)) > 0.93 || Math.abs(Math.sin(vy * 60)) > 0.95) {
-            c = [0.85, 0.58, 0.24]; lum = 1.15;
+          if (Math.abs(Math.sin(du * 26)) > 0.94 || Math.abs(Math.sin(vy * 52)) > 0.95) {
+            c = [0.82, 0.56, 0.22]; lum = 1.1;
           }
         } else {
-          c = STONE; lum *= 0.95;
+          c = [0.36, 0.31, 0.25]; lum *= 0.85;
         }
       }
 
