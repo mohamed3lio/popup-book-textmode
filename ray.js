@@ -206,6 +206,7 @@ function towerSDF(px, py, pz, t) {
   const rad = (Math.hypot(px, pz) - rp) * 0.72;
   let d = Math.max(rad, PY0 - py, py - PY1);
 
+  if (py > RY0 - 46) {
   // pagoda roof: concave profile built from stacked truncated cones
   const yA = RY0 + (RY1 - RY0) * 0.74, rA = RR * 0.16;
   const prof = (u) => RR * Math.pow(1 - Math.pow(u, 2.1), 0.42);
@@ -238,7 +239,9 @@ function towerSDF(px, py, pz, t) {
     const hang = sdBox(px - (RR + 16 + jr) * Math.cos(ca), py - (RY0 - 20 - jy), pz - (RR + 16 + jr) * Math.sin(ca), 5, 16, 5, 3);
     if (hang < d) { d = hang; mat = 1; }
   }
+  }
 
+  if (py > 18 && py < 392 && Math.abs(Math.hypot(px, pz)) < 210) {
   const HC = hairChain();
   for (let k = 0; k < HC.length; k++) {
     const H = HC[k];
@@ -247,6 +250,7 @@ function towerSDF(px, py, pz, t) {
       const c = sdCapsule(px, py, pz, a[0], a[1], a[2], b[0], b[1], b[2], (a[3] + b[3]) * 0.5);
       if (c < d) { d = c; mat = 3; }
     }
+  }
   }
   return [d, mat];
 }
@@ -363,12 +367,16 @@ function drawLanterns(img, cam, t, frame, grid) {
   }
 }
 
+const BCX = 0, BCY = 300, BCZ = 0, BR = 520;
+
 export function renderSceneRay(t, frame) {
   const cam = camera(t);
   const az0 = Math.atan2(cam.eye[2], cam.eye[0]);
   const grid = GRID_FINE;
   const { cw, ch, cols, rows } = grid;
   const img = new Float32Array(SCENE_H * W * 3);
+  const cw2 = Math.ceil(cols / 2);
+  const cbuf = new Float32Array(cw2 * Math.ceil(rows / 2) * 3);
 
   const warm = 0.10 + 0.60 * ease(seg(t, 7.0, 10.0));
   const purple = 0.22 + 0.95 * ease(seg(t, 5.4, 8.6));
@@ -386,6 +394,7 @@ export function renderSceneRay(t, frame) {
   for (let gy = 0; gy < rows; gy++) {
     const sy = (gy + 0.5) * ch;
     for (let gx = 0; gx < cols; gx++) {
+      if ((gx & 1) || (gy & 1)) continue;   // march a 2x2 block once, fill after
       const sx = (gx + 0.5) * cw;
       // ray direction
       const ax = (sx - ccx) / f, ay = -(sy - ccy) / f;
@@ -395,14 +404,30 @@ export function renderSceneRay(t, frame) {
       const dn = Math.hypot(dx, dy, dz);
       dx /= dn; dy /= dn; dz /= dn;
 
-      // march
-      let tt = 0, hit = 0, mat = 0;
-      for (let step = 0; step < 64; step++) {
+      // march inside a bounding cylinder around the tower only
+      const ox = ex, oz = ez;
+      const a2 = dx * dx + dz * dz;
+      let t0 = 0, t1 = 8000;
+      if (a2 > 1e-6) {
+        const b2 = ox * dx + oz * dz;
+        const c2 = ox * ox + oz * oz - 250 * 250;
+        const d2 = b2 * b2 - a2 * c2;
+        if (d2 < 0) continue;
+        const s2 = Math.sqrt(d2);
+        t0 = Math.max(0, (-b2 - s2) / a2);
+        t1 = (-b2 + s2) / a2;
+      }
+      if (dy > 1e-6) { t0 = Math.max(t0, (-100 - ey) / dy); t1 = Math.min(t1, (705 - ey) / dy); }
+      else if (dy < -1e-6) { t0 = Math.max(t0, (705 - ey) / dy); t1 = Math.min(t1, (-100 - ey) / dy); }
+      else if (ey < -100 || ey > 705) continue;
+      if (t1 <= t0) continue;
+      let tt = t0, tEnd = t1;
+      let hit = 0, mat = 0;
+      for (let step = 0; step < 26 && tt < tEnd; step++) {
         const px = ex + dx * tt, py = ey + dy * tt, pz = ez + dz * tt;
         const r = scene(px, py, pz, t);
         if (r[0] < 1.2) { hit = 1; mat = r[1]; break; }
-        tt += Math.max(1.5, r[0] * 0.85);
-        if (tt > 6000) break;
+        tt += Math.max(4.0, r[0] * 1.5);
       }
       if (!hit) continue;
 
@@ -518,10 +543,20 @@ export function renderSceneRay(t, frame) {
         }
       }
 
+      const ci = ((gy >> 1) * cw2 + (gx >> 1)) * 3;
+      cbuf[ci] = c[0] * lum; cbuf[ci + 1] = c[1] * lum; cbuf[ci + 2] = c[2] * lum;
+    }
+  }
+  // fill every glyph cell from the 2x2 block colour, each with its own glyph
+  for (let gy = 0; gy < rows; gy++) {
+    const gy2 = (gy >> 1) * cw2;
+    for (let gx = 0; gx < cols; gx++) {
+      const ci = (gy2 + (gx >> 1)) * 3;
+      const cr = cbuf[ci], cg = cbuf[ci + 1], cb = cbuf[ci + 2];
+      if (cr + cg + cb < 1e-4) continue;
       const g = hash(gx, gy, frame) % NC;
       const off = grid.offs[g], wt = grid.wts[g];
       const base = (gy * ch) * W + gx * cw;
-      const cr = c[0] * lum, cg = c[1] * lum, cb = c[2] * lum;
       for (let k = 0; k < off.length; k++) {
         const p = (base + off[k]) * 3, w = wt[k];
         img[p] += w * cr; img[p + 1] += w * cg; img[p + 2] += w * cb;

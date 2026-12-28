@@ -65,16 +65,32 @@ if (bench > 0) {
   drawAt(fixed);
   document.title = 'ready';
 } else {
-  let start = performance.now();
-  let paused = false, at = 0;
+  // requestAnimationFrame with a real time delta: the timeline is in seconds, so
+  // the duration never changes with the frame rate.
+  let at = 0, last = performance.now();
+  let paused = false;
+  let fpsFrames = 0, fpsT0 = performance.now(), fpsShown = 0;
+  const showFps = params.has('fps');
   const loop = () => {
-    if (!paused) at = ((performance.now() - start) / 1000) % DUR;
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (!paused) { at = (at + dt) % DUR; }
     drawAt(at);
+    fpsFrames++;
+    if (now - fpsT0 >= 500) { fpsShown = Math.round((fpsFrames * 1000) / (now - fpsT0)); fpsFrames = 0; fpsT0 = now; }
+    if (showFps) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, 210, 54);
+      ctx.fillStyle = '#6f6'; ctx.font = '34px monospace'; ctx.textAlign = 'left';
+      ctx.fillText(fpsShown + ' fps', 12, 38);
+      ctx.restore();
+    }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
   addEventListener('keydown', (e) => {
-    if (e.code === 'Space') { paused = !paused; if (!paused) start = performance.now() - at * 1000; }
-    if (e.key === 'r' || e.key === 'R') { start = performance.now(); at = 0; }
+    if (e.code === 'Space') { paused = !paused; last = performance.now(); }
+    if (e.key === 'r' || e.key === 'R') { at = 0; }
   });
 }
