@@ -77,7 +77,7 @@ function hairChain() {
       const y = yTop - (yTop - yBot) * Math.pow(U, 0.95);
       const x = ox + 10 * Math.sin(U * 3.4 + c * 1.7) + 16 * U * U * (c - 1);
       const z = 96 + oz + 24 * Math.sin(U * 2.1 + c) * U + 30 * U * U;
-      const r = (8 + 19 * Math.pow(U, 1.3)) * rs;
+      const r = (5 + 11 * Math.pow(U, 1.3)) * rs;
       pts.push([x, y, z, r]);
     }
     chains.push(pts);
@@ -420,6 +420,16 @@ export function renderSceneRay(t, frame) {
         c = LAMPC; lum = 1.7;
       } else {
         c = STONE;
+        if (py < LY0) {
+          c = [0.30, 0.34, 0.22]; lum = 0.55;
+          // vines climbing the shaft: the reel is heavily overgrown here
+          const n = (Math.sin(px * 0.11 + py * 0.06) + Math.sin(pz * 0.13 - py * 0.045) + Math.sin((px + pz) * 0.07 + py * 0.02)) / 3;
+          const v = n + 0.22 * Math.sin(py * 0.5 + px * 0.2);
+          if (v > 0.22) { c = [0.24, 0.42, 0.18]; lum = 0.95 + 0.35 * v; }
+          if (v > 0.50) { c = [0.33, 0.55, 0.24]; lum = 1.05; }
+          const fl = hash(Math.round(px / 9), Math.round(py / 9), Math.round(pz / 9)) % 100;
+          if (v > 0.24 && fl < 6) { c = [0.95, 0.45, 0.60]; lum = 1.5; }
+        }
       }
 
       if (mat === 0 && py > LY0 && py < LY1) {
