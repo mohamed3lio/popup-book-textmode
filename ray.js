@@ -10,7 +10,7 @@ export const L = {
   RY0: 497, RY1: 571,
   R0: 62, R1: 50,
   KR: 132, RR: 200,
-  BASE_HX: 285, BASE_HZ: 195, BASE_HY: 150,
+  BASE_HX: 248, BASE_HZ: 178, BASE_HY: 120,
 };
 const { TY1, LY0, LY1, RY0, RY1, R0, R1, KR, RR, BASE_HX, BASE_HZ, BASE_HY } = L;
 
@@ -160,7 +160,7 @@ function scene(px, py, pz, t) {
 }
 
 function towerSDF(px, py, pz, t) {
-  let d = sdBox(px, py + BASE_HY - 30, pz, BASE_HX, BASE_HY, BASE_HZ, 74);
+  let d = sdBox(px, py + BASE_HY - 176, pz, BASE_HX, BASE_HY, BASE_HZ, 86);
   let mat = 2;
 
   const shaft = sdCone(px, py - SHAFT_MID, pz, SHAFT_H, R0, R1);
@@ -437,10 +437,10 @@ export function renderSceneRay(t, frame) {
           c = [1.0, 0.72, 0.30];
           lum = 1.15 + 1.45 * grad + 0.5 * edge;
           // Rapunzel: a slim silhouette standing in the opening
-          const figW = 0.11, figTop = 0.52, figBot = 0.12;
-          const headD = Math.hypot((dang - 0.0) / 0.085, (vy - 0.55) / 0.075);
+          const figW = 0.055, figTop = 0.52, figBot = 0.12;
+          const headD = Math.hypot((dang - 0.0) / 0.048, (vy - 0.55) / 0.070);
           if ((Math.abs(dang) < figW && vy > figBot && vy < figTop) || headD < 1) {
-            c = [0.30, 0.14, 0.06]; lum = 0.55;
+            c = [0.34, 0.17, 0.07]; lum = 0.62;
           }
           if (Math.abs(Math.sin(dang * 34)) > 0.93 || Math.abs(Math.sin(vy * 60)) > 0.95) {
             c = [0.85, 0.58, 0.24]; lum = 1.15;
