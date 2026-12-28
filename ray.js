@@ -428,18 +428,19 @@ export function renderSceneRay(t, frame) {
         if (dang > Math.PI) dang -= 2 * Math.PI;
         if (dang < -Math.PI) dang += 2 * Math.PI;
         const vy = (py - LY0) / (LY1 - LY0);
-        const halfW = 0.55;
-        const top = 0.58 + 0.22 * Math.sqrt(Math.max(0, 1 - Math.pow(dang / halfW, 2)));
+        const halfW = 0.86;
+        const top = 0.80 + 0.17 * Math.sqrt(Math.max(0, 1 - Math.pow(dang / halfW, 2)));
         const inArch = Math.abs(dang) < halfW && vy < top && vy > 0.10;
         if (inArch) {
           const edge = Math.min(1, Math.min(top - vy, (halfW - Math.abs(dang)) / halfW) * 6);
-          c = [1.0, 0.70, 0.30];
-          lum = 1.35 + 0.35 * edge;
+          const grad = 0.55 + 0.75 * (1 - Math.abs(dang) / halfW) * (0.55 + 0.45 * vy);
+          c = [1.0, 0.72, 0.30];
+          lum = 1.15 + 1.45 * grad + 0.5 * edge;
           // Rapunzel: a slim silhouette standing in the opening
-          const figW = 0.10, figTop = 0.50, figBot = 0.14;
+          const figW = 0.11, figTop = 0.52, figBot = 0.12;
           const headD = Math.hypot((dang - 0.0) / 0.085, (vy - 0.55) / 0.075);
           if ((Math.abs(dang) < figW && vy > figBot && vy < figTop) || headD < 1) {
-            c = [0.38, 0.20, 0.09]; lum = 0.70;
+            c = [0.30, 0.14, 0.06]; lum = 0.55;
           }
           if (Math.abs(Math.sin(dang * 34)) > 0.93 || Math.abs(Math.sin(vy * 60)) > 0.95) {
             c = [0.85, 0.58, 0.24]; lum = 1.15;
