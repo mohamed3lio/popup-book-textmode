@@ -1,0 +1,264 @@
+// Character-grid ("textmode") renderer: glyph atlas, camera, rasteriser, bloom, background.
+// Internal render scale: the scene is drawn into a smaller canvas and the browser
+// upscales it (image-rendering: pixelated), which cuts the per-cell march by 1/S^2.
+export const S = (() => {
+  try {
+    const v = parseFloat(new URLSearchParams(location.search).get('s'));
+    return Math.min(1, Math.max(0.28, v > 0 ? v : 0.5));
+  } catch (e) { return 0.5; }
+})();
+export const W = Math.round(1080 * S), H = Math.round(1920 * S), PANEL_Y = Math.round(1356 * S), SCENE_H = PANEL_Y;
+const CHARS = (() => { let s = ''; for (let c = 33; c < 127; c++) s += String.fromCharCode(c); return s; })();
+const NC = CHARS.length;
+const FONT = '"DejaVu Sans Mono", "Menlo", "Consolas", monospace';
+
+function makeGrid(cw, ch, size, bold) {
+  const cols = Math.floor(W / cw), rows = Math.floor(SCENE_H / ch);
+  const cv = document.createElement('canvas');
+  cv.width = cw + 6; cv.height = ch + 8;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const offs = [], wts = [];
+  for (let i = 0; i < NC; i++) {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#fff';
+    ctx.font = (bold ? 'bold ' : '') + size + 'px ' + FONT;
+    ctx.textBaseline = 'top';
+    ctx.fillText(CHARS[i], 1, 0);
+    const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+    const o = [], w = [];
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      const a = d[((y + 2) * cv.width + (x + 1)) * 4 + 3] / 255;
+      if (a > 0.06) { o.push(y * W + x); w.push(a); }
+    }
+    offs.push(Int32Array.from(o)); wts.push(Float32Array.from(w));
+  }
+  return { cw, ch, cols, rows, offs, wts };
+}
+
+export const GRID_FINE = makeGrid(6, 9, Math.max(5, 11 * S), false);
+export const GRID_BIG = makeGrid(13, 19, Math.max(9, 28 * S), false);
+
+function hash(a, b, c) {
+  let h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) & 0x7fffffff;
+}
+
+export class Cam {
+  constructor(eye, target, fov = 34) {
+    this.eye = eye.slice();
+    let fx = target[0] - eye[0], fy = target[1] - eye[1], fz = target[2] - eye[2];
+    const n = Math.hypot(fx, fy, fz) || 1; fx /= n; fy /= n; fz /= n;
+    this.fwd = [fx, fy, fz];
+    const rx = -fz, ry = 0, rz = fx;                 // fwd x up, up = (0,1,0)
+    const rn = Math.hypot(rx, ry, rz) || 1;
+    this.right = [rx / rn, ry / rn, rz / rn];
+    this.upv = [
+      this.right[1] * fz - this.right[2] * fy,
+      this.right[2] * fx - this.right[0] * fz,
+      this.right[0] * fy - this.right[1] * fx,
+    ];
+    this.f = (SCENE_H * 0.5) / Math.tan((fov * Math.PI / 180) * 0.5);
+    this.cx = W * 0.5; this.cy = SCENE_H * 0.5;
+  }
+}
+
+const SZ = SCENE_H * W * 3;
+const QW = Math.floor(W / 4), QH = Math.floor(SCENE_H / 4);
+const B_RAST = new Float32Array(SZ), B_BRIGHT = new Float32Array(SZ);
+const CC = new Float32Array(30000 * 3), AL = new Float32Array(30000);
+const BG4 = new Float32Array(QW * QH * 3), GLOW4 = new Float32Array(QW * QH * 3);
+export { QW, QH, BG4, GLOW4 };
+
+export function rasterize(pts, cols, alphas, cam, frame, grid = GRID_FINE, gain = 1) {
+  const out = B_RAST;
+  out.fill(0);
+  const n = alphas.length;
+  if (!n) return out;
+  const ncell = grid.cols * grid.rows;
+  const zbest = new Float32Array(ncell).fill(1e30);
+  const ibest = new Int32Array(ncell).fill(-1);
+  const cw = grid.cw, ch = grid.ch;
+  const { right, upv, fwd, eye, f, cx: ccx, cy: ccy } = cam;
+  for (let i = 0; i < n; i++) {
+    const i3 = i * 3;
+    const dx = pts[i3] - eye[0], dy = pts[i3 + 1] - eye[1], dz = pts[i3 + 2] - eye[2];
+    const z = dx * fwd[0] + dy * fwd[1] + dz * fwd[2];
+    if (z < 20) continue;
+    const sx = ccx + f * (dx * right[0] + dy * right[1] + dz * right[2]) / z;
+    const sy = ccy - f * (dx * upv[0] + dy * upv[1] + dz * upv[2]) / z;
+    if (sx < 0 || sx >= W || sy < 0 || sy >= SCENE_H) continue;
+    const gx = Math.min(grid.cols - 1, Math.max(0, (sx / cw) | 0));
+    const gy = Math.min(grid.rows - 1, Math.max(0, (sy / ch) | 0));
+    const cell = gy * grid.cols + gx;
+    if (z < zbest[cell]) { zbest[cell] = z; ibest[cell] = i; }
+  }
+  const half = frame >> 1;
+  // per-cell colour, then two dilation passes so surfaces read as a continuous field of
+  // glyphs instead of isolated bright dots on black (matches the reel's look).
+  const cc = CC, al = AL;
+  for (let cell = 0; cell < ncell; cell++) {
+    const i = ibest[cell];
+    if (i < 0) { al[cell] = 0; continue; }
+    const i3 = i * 3;
+    cc[cell * 3] = cols[i3]; cc[cell * 3 + 1] = cols[i3 + 1]; cc[cell * 3 + 2] = cols[i3 + 2];
+    al[cell] = alphas[i];
+  }
+  const G = grid.cols, R = grid.rows;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let gy = 1; gy < R - 1; gy++) {
+      for (let gx = 1; gx < G - 1; gx++) {
+        const cell = gy * G + gx;
+        if (al[cell] > 0) continue;
+        let r = 0, g2 = 0, b2 = 0, a = 0, cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nb = cell + dy * G + dx;
+            if (al[nb] <= 0) continue;
+            r += cc[nb * 3]; g2 += cc[nb * 3 + 1]; b2 += cc[nb * 3 + 2]; a += al[nb]; cnt++;
+          }
+        }
+        if (!cnt) continue;
+        cc[cell * 3] = r / cnt; cc[cell * 3 + 1] = g2 / cnt; cc[cell * 3 + 2] = b2 / cnt;
+        al[cell] = (a / cnt) * 0.55;
+      }
+    }
+  }
+  for (let cell = 0; cell < ncell; cell++) {
+    const m = al[cell] * gain;
+    if (m <= 0) continue;
+    const gx = cell % G, gy = (cell / G) | 0;
+    const g = hash(gx, gy, half) % NC;
+    const off = grid.offs[g], wt = grid.wts[g];
+    const base = (gy * ch) * W + gx * cw;
+    const cr = cc[cell * 3] * m, cg = cc[cell * 3 + 1] * m, cb = cc[cell * 3 + 2] * m;
+    for (let k = 0; k < off.length; k++) {
+      const p = (base + off[k]) * 3, w = wt[k];
+      out[p] += w * cr; out[p + 1] += w * cg; out[p + 2] += w * cb;
+    }
+  }
+  return out;
+}
+
+function down(src, f) {
+  const h = Math.floor(SCENE_H / f) * f, w = Math.floor(W / f) * f;
+  const oh = h / f, ow = w / f;
+  const out = new Float32Array(oh * ow * 3);
+  for (let y = 0; y < h; y += f) {
+    for (let x = 0; x < w; x += f) {
+      let r = 0, g = 0, b = 0;
+      for (let j = 0; j < f; j++) {
+        let p = ((y + j) * W + x) * 3;
+        for (let i = 0; i < f; i++, p += 3) { r += src[p]; g += src[p + 1]; b += src[p + 2]; }
+      }
+      const q = ((y / f) * ow + x / f) * 3, inv = 1 / (f * f);
+      out[q] = r * inv; out[q + 1] = g * inv; out[q + 2] = b * inv;
+    }
+  }
+  return { img: out, ow, oh };
+}
+
+function boxblur(img, ow, oh, r) {
+  const tmp = new Float32Array(img.length);
+  const inv = 1 / (2 * r + 1);
+  for (let y = 0; y < oh; y++) {
+    for (let c = 0; c < 3; c++) {
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += img[(y * ow + Math.min(ow - 1, Math.max(0, i))) * 3 + c];
+      for (let x = 0; x < ow; x++) {
+        tmp[(y * ow + x) * 3 + c] = sum * inv;
+        const a = (y * ow + Math.min(ow - 1, Math.max(0, x + r + 1))) * 3 + c;
+        const b = (y * ow + Math.min(ow - 1, Math.max(0, x - r))) * 3 + c;
+        sum += img[a] - img[b];
+      }
+    }
+  }
+  const out = new Float32Array(img.length);
+  for (let x = 0; x < ow; x++) {
+    for (let c = 0; c < 3; c++) {
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += tmp[(Math.min(oh - 1, Math.max(0, i)) * ow + x) * 3 + c];
+      for (let y = 0; y < oh; y++) {
+        out[(y * ow + x) * 3 + c] = sum * inv;
+        const a = (Math.min(oh - 1, Math.max(0, y + r + 1)) * ow + x) * 3 + c;
+        const b = (Math.min(oh - 1, Math.max(0, y - r)) * ow + x) * 3 + c;
+        sum += tmp[a] - tmp[b];
+      }
+    }
+  }
+  return out;
+}
+
+export function bloom(img, thr = 0.90, strength = [0.26, 0.18, 0.11]) {
+  const bright = B_BRIGHT;
+  for (let p = 0; p < img.length; p += 3) {
+    const m = Math.max(img[p], img[p + 1], img[p + 2]);
+    let k = (m - thr) / (1 - thr);
+    k = k < 0 ? 0 : k > 1 ? 1 : k;
+    bright[p] = img[p] * k; bright[p + 1] = img[p + 1] * k; bright[p + 2] = img[p + 2] * k;
+  }
+  const d4 = down(bright, 4), d8 = down(bright, 8);
+  const b1 = boxblur(boxblur(d4.img, d4.ow, d4.oh, 7), d4.ow, d4.oh, 7);
+  const b2 = boxblur(boxblur(d8.img, d8.ow, d8.oh, 5), d8.ow, d8.oh, 5);
+  const gl = GLOW4;
+  for (let j = 0; j < d4.oh; j++) {
+    for (let i = 0; i < d4.ow; i++) {
+      const q = (j * d4.ow + i) * 3;
+      const q2 = (Math.min(d8.oh - 1, j >> 1) * d8.ow + Math.min(d8.ow - 1, i >> 1)) * 3;
+      gl[q] = b1[q] * strength[0] + b2[q2] * strength[1];
+      gl[q + 1] = b1[q + 1] * strength[0] + b2[q2 + 1] * strength[1];
+      gl[q + 2] = b1[q + 2] * strength[0] + b2[q2 + 2] * strength[1];
+    }
+  }
+  return gl;
+}
+
+export function background4(t, opt) {
+  const { cx = 0.5, cy = 0.42, glow = 1, warm = 0, purple = 1, spread = 1 } = opt || {};
+  const gx = cx * W, gy = cy * SCENE_H;
+  const ax = 620 * spread, ay = 700 * spread;
+  const out = BG4;
+  const qw = QW, qh = QH;
+  const colX = new Float32Array(qw), halX = new Float32Array(qw), vigX = new Float32Array(qw);
+  for (let i = 0; i < qw; i++) {
+    const x = i * 4;
+    const d = (x - gx) / ax; colX[i] = Math.exp(-d * d * 1.8); halX[i] = Math.exp(-d * d * 0.28);
+    const v = (x - W * 0.5) / (W * 0.66); vigX[i] = v * v;
+  }
+  const pur = [0.34 * purple, 0.14 * purple, 0.52 * purple];
+  const wm = [0.60 * warm, 0.28 * warm, 0.07 * warm];
+  for (let j = 0; j < qh; j++) {
+    const y = j * 4;
+    const d = (y - gy) / ay;
+    const core = Math.exp(-d * d * 1.8), halo = Math.exp(-d * d * 0.28);
+    const vy = (y - SCENE_H * 0.44) / (SCENE_H * 0.70); const vy2 = vy * vy;
+    const row = j * qw * 3;
+    for (let x = 0; x < qw; x++) {
+      const c = colX[x] * core, h = halX[x] * halo;
+      let vig = 1 - 1.15 * (vigX[x] + vy2);
+      vig = vig < 0 ? 0 : vig > 1 ? 1 : vig;
+      const p = row + x * 3;
+      out[p] = (0.003 + h * pur[0] * 0.075 * glow + c * (pur[0] * 0.26 + wm[0] * 0.08) * glow) * vig;
+      out[p + 1] = (0.004 + h * pur[1] * 0.075 * glow + c * (pur[1] * 0.26 + wm[1] * 0.08) * glow) * vig;
+      out[p + 2] = (0.007 + h * pur[2] * 0.075 * glow + c * (pur[2] * 0.26 + wm[2] * 0.08) * glow) * vig;
+    }
+  }
+  return out;
+}
+
+export function composite(img, data) {
+  const u32 = new Uint32Array(data.buffer);
+  const qw = QW;
+  for (let y = 0; y < SCENE_H; y++) {
+    const qrow = Math.min(QH - 1, (y >> 2)) * qw * 3;
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const p = (row + x) * 3, q = qrow + (x >> 2) * 3;
+      let r = (img[p] + BG4[q] + GLOW4[q]) * 255;
+      let g = (img[p + 1] + BG4[q + 1] + GLOW4[q + 1]) * 255;
+      let b = (img[p + 2] + BG4[q + 2] + GLOW4[q + 2]) * 255;
+      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
+      u32[row + x] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+    }
+  }
+}
