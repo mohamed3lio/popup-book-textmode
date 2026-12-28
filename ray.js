@@ -104,16 +104,16 @@ function bookSDF(px, py, pz, t) {
   const top = -34, bot = -92;
   let best = 1e9, bm = 5;
   // page block between the two covers
-  const pages = sdBox(px, py - (top - 8 + bot + 8) / 2, pz, 90, Math.abs(bot + 8 - (top - 8)) / 2, 66, 3);
+  const pages = sdBox(px, py - (top - 8 + bot + 8) / 2, pz, 103, Math.abs(bot + 8 - (top - 8)) / 2, 74, 3);
   if (pages < best) { best = pages; bm = 5; }
   // top cover
-  const covT = sdBox(px, py - (top - 4), pz, 95, 4, 70, 2);
+  const covT = sdBox(px, py - (top - 4), pz, 110, 4, 78, 2);
   if (covT < best) { best = covT; bm = 6; }
   // bottom cover
-  const covB = sdBox(px, py - (bot + 4), pz, 95, 4, 70, 2);
+  const covB = sdBox(px, py - (bot + 4), pz, 110, 4, 78, 2);
   if (covB < best) { best = covB; bm = 6; }
   // spine seam down the middle of the fore edge
-  const seam = sdBox(px, py - ((top + bot) / 2), pz - 66, 5, (top - bot) / 2 - 6, 4, 2);
+  const seam = sdBox(px, py - ((top + bot) / 2), pz - 74, 5, (top - bot) / 2 - 6, 4, 2);
   if (seam < best) { best = seam; bm = 6; }
   return [best + (1 - vis) * 900, bm];
 }
@@ -159,9 +159,10 @@ const PY0 = -34, PY1 = LY1;          // book top .. top of the crown
 const PH = PY1 - PY0;
 const RMAX = 98;                      // widest radius (mound), crown width = 158
 const PROF = [
-  [0.000, 0.80], [0.060, 0.96], [0.100, 1.00], [0.160, 0.94],
-  [0.210, 0.76], [0.240, 0.45], [0.280, 0.35], [0.450, 0.34],
-  [0.650, 0.35], [0.750, 0.41], [0.781, 0.80], [0.800, 0.98], [0.830, 0.86], [1.000, 0.87],
+  [0.000, 0.78], [0.050, 0.94], [0.110, 1.00], [0.180, 0.97],
+  [0.260, 0.82], [0.330, 0.50], [0.370, 0.38], [0.500, 0.37],
+  [0.650, 0.38], [0.720, 0.44], [0.745, 0.84], [0.765, 0.99],
+  [0.800, 0.87], [1.000, 0.88],
 ];
 function profFrac(u) {
   if (u <= PROF[0][0]) return PROF[0][1];
@@ -182,9 +183,9 @@ function towerSDF(px, py, pz, t) {
   let rp = profFrac(u) * RMAX;
   let mat = 0;
   // arched openings cut into the crown's front face (recessed, gold inside)
-  if (u > 0.815 && u < 0.995) {
+  if (u > 0.780 && u < 0.985) {
     const ang = Math.atan2(pz, px);
-    const yb = PY0 + PH * 0.845, yt = PY0 + PH * 0.960;
+    const yb = PY0 + PH * 0.800, yt = PY0 + PH * 0.950;
     for (const [ac, w, hw] of [[0, 0.30, 0.085], [-0.60, 0.15, 0.075], [0.60, 0.15, 0.075]]) {
       let da = ang - ac;
       while (da > Math.PI) da -= 2 * Math.PI;
@@ -194,7 +195,7 @@ function towerSDF(px, py, pz, t) {
       const inBody = Math.abs(ax) < ww && Math.abs(ay) < hh;
       const inTop = Math.abs(ax) < ww && ay >= hh - ww && Math.hypot(ax, ay - hh + ww) < ww;
       if (inBody || inTop) {
-        rp -= 12;
+        rp -= 16;
         mat = 8;
       } else if (Math.abs(ax) < ww + 7 && Math.abs(ay) < hh + 7) {
         mat = 9;
@@ -464,7 +465,7 @@ export function renderSceneRay(t, frame) {
         c = [1.0, 0.80, 0.36];
         lum = 1.55 + 0.35 * Math.sin(py * 0.05 + t * 2.0);
       } else if (mat === 8) {
-        c = [1.0, 0.74, 0.34]; lum = 1.9 + 0.5 * Math.sin(py * 0.09 + t * 1.5);
+        c = [1.0, 0.78, 0.36]; lum = 2.9 + 0.45 * Math.sin(py * 0.09 + t * 1.5);
       } else if (mat === 9) {
         c = [0.22, 0.18, 0.15]; lum = 0.8;
       } else if (mat === 4) {
