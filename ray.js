@@ -8,7 +8,7 @@ import { lanternList, seed } from './scene.js';
 export const L = {
   TY1: 348, LY0: 348, LY1: 497,
   RY0: 497, RY1: 571,
-  R0: 62, R1: 50,
+  R0: 72, R1: 42,
   KR: 132, RR: 200,
   BASE_HX: 248, BASE_HZ: 178, BASE_HY: 120,
 };
@@ -99,25 +99,25 @@ function rotXY(px, py, a) { const c = Math.cos(a), s = Math.sin(a); return [px *
 
 function bookSDF(px, py, pz, t) {
   const openT = ease(seg(t, 4.05, 5.35));
-  const vis = ease(seg(t, 3.30, 4.05)) * (1 - ease(seg(t, 7.7, 8.9)));
+  const vis = ease(seg(t, 3.30, 4.05));
   if (vis <= 0.01) return [1e9, 5];
-  const hy = -180;
+  const hy = -196;
   let best = 1e9, bm = 5;
   // spine
-  const sp = sdBox(px, py - hy, pz, 330, 32, 26, 6);
+  const sp = sdBox(px, py - hy, pz, 504, 46, 34, 6);
   if (sp < best) { best = sp; bm = 6; }
   for (let si = 0; si < 2; si++) {
     const sgn = si === 0 ? 1 : -1;
-    const a = mix(1.42, 0.14, openT) * sgn;      // folded -> flat
+    const a = mix(1.42, 0.30, openT) * sgn;      // folded -> flat
     const th = sgn * a;                          // inverse rotation about x
     const ly = (py - hy) * Math.cos(th) - pz * Math.sin(th);
     const lz = (py - hy) * Math.sin(th) + pz * Math.cos(th);
-    const pages = sdBox(px, ly, lz - sgn * 150, 326, 22, 150, 5);
+    const pages = sdBox(px, ly, lz - sgn * 210, 500, 40, 210, 5);
     if (pages < best) { best = pages; bm = 5; }
-    const cover = sdBox(px, ly + 26, lz - sgn * 156, 344, 14, 156, 6);
+    const cover = sdBox(px, ly - 56, lz - sgn * 218, 520, 22, 218, 6);
     if (cover < best) { best = cover; bm = 6; }
     // page block edge (the fanned sheets read as a stack)
-    const edge = sdBox(px, ly - 8, lz - sgn * 150, 316, 6, 142, 6);
+    const edge = sdBox(px, ly - 6, lz - sgn * 210, 488, 8, 202, 6);
     if (edge < best) { best = edge; bm = 6; }
   }
   return [best + (1 - vis) * 900, bm];
@@ -165,6 +165,8 @@ function towerSDF(px, py, pz, t) {
 
   const shaft = sdCone(px, py - SHAFT_MID, pz, SHAFT_H, R0, R1);
   if (shaft < d) { d = shaft; mat = 0; }
+  const flare = sdCone(px, py - (LY0 - 26), pz, 26, 42, 58);
+  if (flare < d) { d = flare; mat = 0; }
   const keep = sdCone(px, py - KEEP_MID, pz, KEEP_H, KR, KR);
   if (keep < d) { d = keep; mat = 0; }
   const bandTop = Math.max(Math.abs(Math.hypot(px, pz) - (KR + 4)) - 6, Math.abs(py - (LY1 - 5)) - 5);
@@ -186,10 +188,22 @@ function towerSDF(px, py, pz, t) {
   if (cap < d) { d = cap; mat = 1; }
   const spire = sdCone(px, py - (RY1 + 26), pz, 38, 7, 1);
   if (spire < d) { d = spire; mat = 1; }
-  const er = Math.hypot(px, pz) - (RR + 20);
-  const ey2 = Math.abs(py - (RY0 + 4)) - 11;
+  // eave: radius and height break up per angular sector so the brim is ragged
+  const ang = Math.atan2(pz, px);
+  const NS = 18;
+  const ai = Math.floor(((ang + Math.PI) / (2 * Math.PI)) * NS);
+  const hA = hash(ai, 3, 7) % 100, hB = hash(ai, 5, 9) % 100;
+  const jr = (hA / 100 - 0.42) * 96;
+  const jy = (hB / 100) * 20;
+  const er = Math.hypot(px, pz) - (RR + 20 + jr);
+  const ey2 = Math.abs(py - (RY0 + 4 - jy)) - 11;
   const eaveD = Math.max(er, ey2);
   if (eaveD < d) { d = eaveD; mat = 1; }
+  if (hA > 74) {
+    const ca = ang + Math.PI / NS;
+    const hang = sdBox(px - (RR + 26 + jr) * Math.cos(ca), py - (RY0 - 26 - jy), pz - (RR + 26 + jr) * Math.sin(ca), 7, 22, 7, 4);
+    if (hang < d) { d = hang; mat = 1; }
+  }
 
   const HC = hairChain();
   for (let k = 0; k < HC.length; k++) {
