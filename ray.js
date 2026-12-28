@@ -256,7 +256,7 @@ function drawLanterns(img, cam, t, frame, grid) {
     const z = -348 + 520 * far;
     const depth = Math.sin(0.64 * age + phase);
     const sway = 21 * depth + 8 * Math.sin(0.83 * age + 0.35 * phase);
-    const hub = [x + sway, 49 + lift + 12 * Math.sin(0.91 * age + phase), z];
+    const hub = [x * 0.86 + sway, 49 + lift + 12 * Math.sin(0.91 * age + phase), z];
     const size = (5.31 + 21 * far * far) * (0.57 + 0.54 * rnd1(seed + 3));
     const radius = size * 0.52;
     const tilt = 0.12 * Math.sin(t * 1.62 + phase);
