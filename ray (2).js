@@ -6,10 +6,10 @@ import { lanternList, seed } from './scene.js';
 
 // Layout solved from the reel's pixel measurements (see MEASURE.md).
 export const L = {
-  TY1: 71, LY0: 71, LY1: 322,
-  RY0: 322, RY1: 571,
-  R0: 68, R1: 60,
-  KR: 134, RR: 252,
+  TY1: 348, LY0: 348, LY1: 497,
+  RY0: 497, RY1: 571,
+  R0: 62, R1: 50,
+  KR: 132, RR: 200,
   BASE_HX: 285, BASE_HZ: 195, BASE_HY: 150,
 };
 const { TY1, LY0, LY1, RY0, RY1, R0, R1, KR, RR, BASE_HX, BASE_HZ, BASE_HY } = L;
@@ -165,15 +165,22 @@ function towerSDF(px, py, pz, t) {
   const bandBot = Math.max(Math.abs(Math.hypot(px, pz) - (KR + 4)) - 6, Math.abs(py - (LY0 + 5)) - 5);
   if (bandBot < d) { d = bandBot; mat = 1; }
 
-  const yA = RY0 + (RY1 - RY0) * 0.70, rA = RR * 0.44;
-  const roof = sdCone(px, py - (RY0 + yA) / 2, pz, (yA - RY0) / 2, RR, rA);
-  if (roof < d) { d = roof; mat = 1; }
-  const cap = sdEllipsoid(px, py - yA, pz, rA, (RY1 - yA) * 0.92, rA);
+  // pagoda roof: concave profile built from stacked truncated cones
+  const yA = RY0 + (RY1 - RY0) * 0.80, rA = RR * 0.20;
+  const prof = (u) => RR * Math.pow(1 - Math.pow(u, 1.7), 0.62);
+  const SEG = 5;
+  for (let i = 0; i < SEG; i++) {
+    const u0 = i / SEG, u1 = (i + 1) / SEG;
+    const y0 = RY0 + (yA - RY0) * u0, y1 = RY0 + (yA - RY0) * u1;
+    const c = sdCone(px, py - (y0 + y1) / 2, pz, (y1 - y0) / 2, prof(u0), Math.max(rA, prof(u1)));
+    if (c < d) { d = c; mat = 1; }
+  }
+  const cap = sdEllipsoid(px, py - yA, pz, rA, (RY1 - yA) * 0.85, rA);
   if (cap < d) { d = cap; mat = 1; }
   const spire = sdCone(px, py - (RY1 + 26), pz, 38, 7, 1);
   if (spire < d) { d = spire; mat = 1; }
-  const er = Math.abs(Math.hypot(px, pz) - (RR - 4)) - 11;
-  const ey2 = Math.abs(py - (RY0 + 2)) - 12;
+  const er = Math.hypot(px, pz) - (RR + 20);
+  const ey2 = Math.abs(py - (RY0 + 4)) - 11;
   const eaveD = Math.max(er, ey2);
   if (eaveD < d) { d = eaveD; mat = 1; }
 
@@ -311,11 +318,23 @@ export function renderSceneRay(t, frame) {
           if (secF < 0.10 || secF > 0.92 || rowF < 0.14) { c = [1.0, 0.82, 0.42]; lum = 1.5; }
         } else { c = [1.0, 0.82, 0.42]; lum = 1.5; }
       } else if (mat === 2) {
-        c = MOSS;
-        const m = (hash(Math.round(px / 9), Math.round(pz / 9), 3) % 100) / 100;
-        if (m > 0.93) { c = [0.95, 0.55, 0.62]; lum *= 1.15; }
-        else if (m > 0.78) { c = [0.42, 0.58, 0.26]; lum *= 1.1; }
-        else { lum *= 0.85 + 0.4 * m; }
+        // base: mossy stone. Moss and flowers only on up-facing surfaces, stone on the sides
+        const m = (hash(Math.round(px / 6), Math.round(py / 6) + 97, Math.round(pz / 6)) % 1000) / 1000;
+        const up = clamp(n[1], 0, 1);
+        if (py < -118) {
+          // stone lip along the bottom edge of the base
+          c = [0.30, 0.28, 0.26];
+          lum *= 0.55 + 0.35 * m;
+        } else if (up > 0.42 || m > 0.72) {
+          c = [0.24 + 0.16 * m, 0.40 + 0.18 * m, 0.16 + 0.10 * m];
+          lum *= 0.80 + 0.45 * m;
+          if (m > 0.962) { c = [0.98, 0.52, 0.62]; lum *= 1.5; }
+          else if (m > 0.94) { c = [0.92, 0.30, 0.44]; lum *= 1.3; }
+          else if (m > 0.905) { c = [0.55, 0.70, 0.30]; lum *= 1.15; }
+        } else {
+          c = [0.34, 0.31, 0.28];
+          lum *= 0.62 + 0.30 * m;
+        }
       } else if (mat === 3) {
         // hair strands: alternating bright and dark ribbons with a wave
         const strand = Math.sin(px * 0.22 + py * 0.045 + Math.sin(py * 0.03) * 3.2);
