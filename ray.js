@@ -66,16 +66,23 @@ const ROOF_MID = (RY0 + RY1) / 2, ROOF_H = (RY1 - RY0) / 2;
 let HAIR = null;
 function hairChain() {
   if (HAIR) return HAIR;
-  const pts = [];
-  const yTop = LY0 + 30, yBot = 30;
-  for (let i = 0; i <= 18; i++) {
-    const U = i / 18;
-    const y = yTop - (yTop - yBot) * Math.pow(U, 0.95);
-    const x = 8 * Math.sin(U * 4.6) + 12 * U * U;
-    const z = 112 + 20 * Math.sin(U * 2.4) * U + 26 * U * U;
-    pts.push([x + 30 * Math.sin(U * 8.0), y, z, 16 + 92 * Math.pow(U, 1.05)]);
+  const chains = [];
+  const yTop = LY0 + 26, yBot = 34;
+  const OFF = [[-22, -6, 0.92], [0, 12, 1.05], [22, -4, 0.88]];
+  for (let c = 0; c < OFF.length; c++) {
+    const [ox, oz, rs] = OFF[c];
+    const pts = [];
+    for (let i = 0; i <= 16; i++) {
+      const U = i / 16;
+      const y = yTop - (yTop - yBot) * Math.pow(U, 0.95);
+      const x = ox + 10 * Math.sin(U * 3.4 + c * 1.7) + 16 * U * U * (c - 1);
+      const z = 96 + oz + 24 * Math.sin(U * 2.1 + c) * U + 30 * U * U;
+      const r = (8 + 19 * Math.pow(U, 1.3)) * rs;
+      pts.push([x, y, z, r]);
+    }
+    chains.push(pts);
   }
-  HAIR = pts;
+  HAIR = chains;
   return HAIR;
 }
 
@@ -184,11 +191,14 @@ function towerSDF(px, py, pz, t) {
   const eaveD = Math.max(er, ey2);
   if (eaveD < d) { d = eaveD; mat = 1; }
 
-  const H = hairChain();
-  for (let i = 0; i < H.length - 1; i++) {
-    const a = H[i], b = H[i + 1];
-    const c = sdCapsule(px, py, pz, a[0], a[1], a[2], b[0], b[1], b[2], (a[3] + b[3]) * 0.5);
-    if (c < d) { d = c; mat = 3; }
+  const HC = hairChain();
+  for (let k = 0; k < HC.length; k++) {
+    const H = HC[k];
+    for (let i = 0; i < H.length - 1; i++) {
+      const a = H[i], b = H[i + 1];
+      const c = sdCapsule(px, py, pz, a[0], a[1], a[2], b[0], b[1], b[2], (a[3] + b[3]) * 0.5);
+      if (c < d) { d = c; mat = 3; }
+    }
   }
 
   const L = lanterns();
