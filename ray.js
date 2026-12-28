@@ -6,10 +6,10 @@ import { lanternList, seed } from './scene.js';
 
 // Layout solved from the reel's pixel measurements (see MEASURE.md).
 export const L = {
-  TY1: 348, LY0: 348, LY1: 566,
-  RY0: 566, RY1: 646,
+  TY1: 348, LY0: 348, LY1: 569,
+  RY0: 569, RY1: 661,
   R0: 72, R1: 42,
-  KR: 126, RR: 156,
+  KR: 75, RR: 84,
   BASE_HX: 208, BASE_HZ: 152, BASE_HY: 74,
 };
 const { TY1, LY0, LY1, RY0, RY1, R0, R1, KR, RR, BASE_HX, BASE_HZ, BASE_HY } = L;
@@ -101,19 +101,19 @@ function bookSDF(px, py, pz, t) {
   const openT = ease(seg(t, 4.05, 5.35));
   const vis = ease(seg(t, 3.30, 4.05));
   if (vis <= 0.01) return [1e9, 5];
-  const top = -44, bot = -168;
+  const top = -34, bot = -92;
   let best = 1e9, bm = 5;
   // page block between the two covers
-  const pages = sdBox(px, py - (top - 12 + bot + 10) / 2, pz, 186, Math.abs(bot + 10 - (top - 12)) / 2, 138, 4);
+  const pages = sdBox(px, py - (top - 8 + bot + 8) / 2, pz, 90, Math.abs(bot + 8 - (top - 8)) / 2, 66, 3);
   if (pages < best) { best = pages; bm = 5; }
   // top cover
-  const covT = sdBox(px, py - (top - 5), pz, 196, 5, 148, 3);
+  const covT = sdBox(px, py - (top - 4), pz, 95, 4, 70, 2);
   if (covT < best) { best = covT; bm = 6; }
   // bottom cover
-  const covB = sdBox(px, py - (bot + 5), pz, 196, 5, 148, 3);
+  const covB = sdBox(px, py - (bot + 4), pz, 95, 4, 70, 2);
   if (covB < best) { best = covB; bm = 6; }
   // spine seam down the middle of the fore edge
-  const seam = sdBox(px, py - ((top + bot) / 2), pz - 142, 6, (top - bot) / 2 - 8, 5, 2);
+  const seam = sdBox(px, py - ((top + bot) / 2), pz - 66, 5, (top - bot) / 2 - 6, 4, 2);
   if (seam < best) { best = seam; bm = 6; }
   return [best + (1 - vis) * 900, bm];
 }
@@ -154,36 +154,60 @@ function scene(px, py, pz, t) {
   return [d, mat];
 }
 
-function towerSDF(px, py, pz, t) {
-  let d = sdBox(px, py + 60 - BASE_HY, pz, BASE_HX, BASE_HY, BASE_HZ, 58);
-  let mat = 2;
-
-  const shaft = sdCone(px, py - SHAFT_MID, pz, SHAFT_H, R0, R1);
-  if (shaft < d) { d = shaft; mat = 0; }
-  const flare = sdCone(px, py - (LY0 - 26), pz, 26, 42, 58);
-  if (flare < d) { d = flare; mat = 0; }
-  const keep = sdCone(px, py - KEEP_MID, pz, KEEP_H, KR, KR);
-  if (keep < d) { d = keep; mat = 0; }
-  // lantern windows as geometry so they always read: gold arch + dark frame
-  for (const [ox, wf, hf] of [[0, 0.30, 0.62], [-0.68, 0.13, 0.50], [0.68, 0.13, 0.50]]) {
-    const wx = ox * KR, ww = wf * KR;
-    const yb = LY0 + (LY1 - LY0) * 0.10, yt = LY0 + (LY1 - LY0) * (0.10 + hf);
-    const fr = sdBox(px - wx, py - (yb + yt + ww * 0.5) / 2, pz - (KR - 2), ww + 5, (yt + ww * 0.5 - yb) / 2 + 5, 5, 4);
-    if (fr < d) { d = fr; mat = 9; }
-    const body = sdBox(px - wx, py - (yb + yt) / 2, pz - (KR - 5), ww, (yt - yb) / 2, 5, 2);
-    if (body < d) { d = body; mat = 8; }
-    const cap = sdEllipsoid(px - wx, py - yt, pz - (KR - 5), ww, ww * 0.95, 5);
-    if (cap < d) { d = cap; mat = 8; }
+// ---- one continuous radius profile r(y): mound -> goblet stem -> crown ----
+const PY0 = -34, PY1 = LY1;          // book top .. top of the crown
+const PH = PY1 - PY0;
+const RMAX = 98;                      // widest radius (mound), crown width = 158
+const PROF = [
+  [0.000, 0.80], [0.060, 0.96], [0.100, 1.00], [0.160, 0.94],
+  [0.210, 0.76], [0.240, 0.45], [0.280, 0.35], [0.450, 0.34],
+  [0.650, 0.35], [0.750, 0.41], [0.781, 0.80], [0.800, 0.98], [0.830, 0.86], [1.000, 0.87],
+];
+function profFrac(u) {
+  if (u <= PROF[0][0]) return PROF[0][1];
+  if (u >= PROF[PROF.length - 1][0]) return PROF[PROF.length - 1][1];
+  for (let i = 0; i < PROF.length - 1; i++) {
+    const a = PROF[i], b = PROF[i + 1];
+    if (u <= b[0]) {
+      const k = (u - a[0]) / (b[0] - a[0]);
+      const e = k * k * (3 - 2 * k);
+      return a[1] + (b[1] - a[1]) * e;
+    }
   }
+  return PROF[PROF.length - 1][1];
+}
 
-  const bandTop = Math.max(Math.abs(Math.hypot(px, pz) - (KR + 4)) - 6, Math.abs(py - (LY1 - 5)) - 5);
-  if (bandTop < d) { d = bandTop; mat = 1; }
-  const bandBot = Math.max(Math.abs(Math.hypot(px, pz) - (KR + 4)) - 6, Math.abs(py - (LY0 + 5)) - 5);
-  if (bandBot < d) { d = bandBot; mat = 1; }
+function towerSDF(px, py, pz, t) {
+  const u = (py - PY0) / PH;
+  let rp = profFrac(u) * RMAX;
+  let mat = 0;
+  // arched openings cut into the crown's front face (recessed, gold inside)
+  if (u > 0.815 && u < 0.995) {
+    const ang = Math.atan2(pz, px);
+    const yb = PY0 + PH * 0.845, yt = PY0 + PH * 0.960;
+    for (const [ac, w, hw] of [[0, 0.30, 0.085], [-0.60, 0.15, 0.075], [0.60, 0.15, 0.075]]) {
+      let da = ang - ac;
+      while (da > Math.PI) da -= 2 * Math.PI;
+      while (da < -Math.PI) da += 2 * Math.PI;
+      const ax = da * 75, ay = py - (yb + yt) / 2;
+      const hh = (yt - yb) / 2, ww = w * 75;
+      const inBody = Math.abs(ax) < ww && Math.abs(ay) < hh;
+      const inTop = Math.abs(ax) < ww && ay >= hh - ww && Math.hypot(ax, ay - hh + ww) < ww;
+      if (inBody || inTop) {
+        rp -= 12;
+        mat = 8;
+      } else if (Math.abs(ax) < ww + 7 && Math.abs(ay) < hh + 7) {
+        mat = 9;
+      }
+    }
+  }
+  if (u < 0.265) mat = 2;
+  const rad = (Math.hypot(px, pz) - rp) * 0.72;
+  let d = Math.max(rad, PY0 - py, py - PY1);
 
   // pagoda roof: concave profile built from stacked truncated cones
-  const yA = RY0 + (RY1 - RY0) * 0.80, rA = RR * 0.20;
-  const prof = (u) => RR * Math.pow(1 - Math.pow(u, 1.7), 0.62);
+  const yA = RY0 + (RY1 - RY0) * 0.74, rA = RR * 0.16;
+  const prof = (u) => RR * Math.pow(1 - Math.pow(u, 2.1), 0.42);
   const SEG = 5;
   for (let i = 0; i < SEG; i++) {
     const u0 = i / SEG, u1 = (i + 1) / SEG;
@@ -191,6 +215,8 @@ function towerSDF(px, py, pz, t) {
     const c = sdCone(px, py - (y0 + y1) / 2, pz, (y1 - y0) / 2, prof(u0), Math.max(rA, prof(u1)));
     if (c < d) { d = c; mat = 1; }
   }
+  const brim = Math.max(Math.hypot(px, pz) - (RR + 13), Math.abs(py - (RY0 + 6)) - 7);
+  if (brim < d) { d = brim; mat = 1; }
   const cap = sdEllipsoid(px, py - yA, pz, rA, (RY1 - yA) * 0.85, rA);
   if (cap < d) { d = cap; mat = 1; }
   const spire = sdCone(px, py - (RY1 + 26), pz, 38, 7, 1);
@@ -200,15 +226,15 @@ function towerSDF(px, py, pz, t) {
   const NS = 18;
   const ai = Math.floor(((ang + Math.PI) / (2 * Math.PI)) * NS);
   const hA = hash(ai, 3, 7) % 100, hB = hash(ai, 5, 9) % 100;
-  const jr = (hA / 100 - 0.42) * 66;
-  const jy = (hB / 100) * 20;
-  const er = Math.hypot(px, pz) - (RR + 8 + jr);
-  const ey2 = Math.abs(py - (RY0 + 4 - jy)) - 11;
+  const jr = (hA / 100 - 0.42) * 40;
+  const jy = (hB / 100) * 14;
+  const er = Math.hypot(px, pz) - (RR + 5 + jr);
+  const ey2 = Math.abs(py - (RY0 + 3 - jy)) - 9;
   const eaveD = Math.max(er, ey2);
   if (eaveD < d) { d = eaveD; mat = 1; }
   if (hA > 74) {
     const ca = ang + Math.PI / NS;
-    const hang = sdBox(px - (RR + 26 + jr) * Math.cos(ca), py - (RY0 - 26 - jy), pz - (RR + 26 + jr) * Math.sin(ca), 7, 22, 7, 4);
+    const hang = sdBox(px - (RR + 16 + jr) * Math.cos(ca), py - (RY0 - 20 - jy), pz - (RR + 16 + jr) * Math.sin(ca), 5, 16, 5, 3);
     if (hang < d) { d = hang; mat = 1; }
   }
 
@@ -221,7 +247,6 @@ function towerSDF(px, py, pz, t) {
       if (c < d) { d = c; mat = 3; }
     }
   }
-
   return [d, mat];
 }
 
