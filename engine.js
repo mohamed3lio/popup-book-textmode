@@ -1,5 +1,13 @@
 // Character-grid ("textmode") renderer: glyph atlas, camera, rasteriser, bloom, background.
-export const W = 1080, H = 1920, PANEL_Y = 1356, SCENE_H = 1356;
+// Internal render scale: the scene is drawn into a smaller canvas and the browser
+// upscales it (image-rendering: pixelated), which cuts the per-cell march by 1/S^2.
+export const S = (() => {
+  try {
+    const v = parseFloat(new URLSearchParams(location.search).get('s'));
+    return Math.min(1, Math.max(0.28, v > 0 ? v : 0.5));
+  } catch (e) { return 0.5; }
+})();
+export const W = Math.round(1080 * S), H = Math.round(1920 * S), PANEL_Y = Math.round(1356 * S), SCENE_H = PANEL_Y;
 const CHARS = (() => { let s = ''; for (let c = 33; c < 127; c++) s += String.fromCharCode(c); return s; })();
 const NC = CHARS.length;
 const FONT = '"DejaVu Sans Mono", "Menlo", "Consolas", monospace';
@@ -27,8 +35,8 @@ function makeGrid(cw, ch, size, bold) {
   return { cw, ch, cols, rows, offs, wts };
 }
 
-export const GRID_FINE = makeGrid(6, 9, 11, false);
-export const GRID_BIG = makeGrid(13, 19, 28, false);
+export const GRID_FINE = makeGrid(6, 9, Math.max(5, 11 * S), false);
+export const GRID_BIG = makeGrid(13, 19, Math.max(9, 28 * S), false);
 
 function hash(a, b, c) {
   let h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) | 0;

@@ -1,5 +1,5 @@
 // Bottom code panel: the listing that draws the scene, with a moving cursor line.
-import { W, H, PANEL_Y } from './engine.js';
+import { W, H, PANEL_Y , S } from './engine.js';
 import { SRC } from './listing.js';
 
 const LINES = SRC.split('\n');
@@ -77,7 +77,7 @@ export function drawPanel(ctx, t) {
   ctx.translate(0, PANEL_Y);
   ctx.fillStyle = '#020307';
   ctx.fillRect(0, 0, W, PANEL_H);
-  ctx.font = '19px "DejaVu Sans Mono", monospace';
+  ctx.font = (19 * S) + 'px "DejaVu Sans Mono", monospace';
   ctx.fillStyle = 'rgb(152,160,174)';
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillText(func, W - 320, 29);
@@ -91,7 +91,7 @@ export function drawPanel(ctx, t) {
   ctx.fillRect(0, hl - 4, W, LH - 2);
   ctx.fillStyle = 'rgb(38,96,156)';
   ctx.fillRect(0, hl - 4, 3, LH - 2);
-  ctx.font = '16.6px "DejaVu Sans Mono", monospace';
+  ctx.font = (16.6 * S) + 'px "DejaVu Sans Mono", monospace';
   for (let n = first; n < Math.min(LINES.length, first + NVIS + 3); n++) {
     const y = FIRST + (n - first) * LH;
     if (y < 52) continue;

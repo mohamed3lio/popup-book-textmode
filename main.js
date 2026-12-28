@@ -1,4 +1,4 @@
-import { W, H, PANEL_Y, SCENE_H, composite } from './engine.js';
+import { W, H, PANEL_Y, SCENE_H, S, composite } from './engine.js';
 import { renderScene, DUR } from './timeline.js';
 import { renderSceneRay } from './ray.js';
 import { drawPanel } from './panel.js';
@@ -27,7 +27,7 @@ function drawAt(t) {
     const a = (1 - (t < 0.30 ? 0 : Math.min(1, Math.max(0, (t - 0.30) / 0.36)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (t - 0.30) / 0.36))))) * Math.min(1, t / 0.05);
     ctx.save();
     ctx.globalAlpha = Math.max(0, a);
-    ctx.font = '92px "DejaVu Sans Mono", monospace';
+    ctx.font = (92 * S) + 'px "DejaVu Sans Mono", monospace';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.shadowColor = 'rgba(200,200,255,0.95)'; ctx.shadowBlur = 42;
     ctx.fillStyle = '#f4f2fa';
