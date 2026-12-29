@@ -1,6 +1,6 @@
 // Bottom code panel: the listing that draws the scene, with a moving cursor line.
-import { W, H, PANEL_Y , S } from './engine.js?v=5';
-import { SRC } from './listing.js?v=5';
+import { W, H, PANEL_Y , S } from './engine.js';
+import { SRC } from './listing.js';
 
 const LINES = SRC.split('\n');
 if (LINES.length && LINES[0].trim() === '') LINES.shift();
@@ -71,27 +71,28 @@ export function colorize(line) {
 export const PANEL_H = H - PANEL_Y;
 const FIRST = 62, LH = 23.4, CODE_X = 148, GUT_R = 106, ADV = 10.0, NVIS = 23;
 
-export function drawPanel(ctx, t) {
+export function drawPanel(ctx, t, O) {
+  const W_ = O ? O.W : W, PY_ = O ? O.PANEL_Y : PANEL_Y, PH_ = O ? O.PANEL_H : PANEL_H, S_ = O ? O.S : S;
   const { idx: cur, func } = panelState(t);
   ctx.save();
-  ctx.translate(0, PANEL_Y);
+  ctx.translate(0, PY_);
   ctx.fillStyle = '#020307';
-  ctx.fillRect(0, 0, W, PANEL_H);
-  ctx.font = (19 * S) + 'px "DejaVu Sans Mono", monospace';
+  ctx.fillRect(0, 0, W_, PH_);
+  ctx.font = (19 * S_) + 'px "DejaVu Sans Mono", monospace';
   ctx.fillStyle = 'rgb(152,160,174)';
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(func, W - 320, 29);
-  ctx.fillText('Ln ' + (cur + 1), W - 110, 29);
+  ctx.fillText(func, W_ - 320, 29);
+  ctx.fillText('Ln ' + (cur + 1), W_ - 110, 29);
   ctx.strokeStyle = 'rgb(48,54,68)';
   ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(58, 48.5); ctx.lineTo(W - 48, 48.5); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(58, 48.5); ctx.lineTo(W_ - 48, 48.5); ctx.stroke();
   const first = Math.max(0, cur - 9);
   const hl = FIRST + (cur - first) * LH;
   ctx.fillStyle = 'rgb(17,44,76)';
-  ctx.fillRect(0, hl - 4, W, LH - 2);
+  ctx.fillRect(0, hl - 4, W_, LH - 2);
   ctx.fillStyle = 'rgb(38,96,156)';
   ctx.fillRect(0, hl - 4, 3, LH - 2);
-  ctx.font = (16.6 * S) + 'px "DejaVu Sans Mono", monospace';
+  ctx.font = (16.6 * S_) + 'px "DejaVu Sans Mono", monospace';
   for (let n = first; n < Math.min(LINES.length, first + NVIS + 3); n++) {
     const y = FIRST + (n - first) * LH;
     if (y < 52) continue;

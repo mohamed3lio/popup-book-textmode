@@ -13,6 +13,29 @@ const panel = ctx.createImageData(W, H - PANEL_Y);
 const p32 = new Uint32Array(panel.data.buffer);
 for (let i = 0; i < p32.length; i++) p32[i] = 0xff070302;   // opaque #020307
 
+// Full-resolution panel layer: the scene can render below 1:1 while the code
+// panel keeps its native 1080x564 resolution, so the code stays sharp.
+const PW = 1080, PH_ = 564;
+const pcan = document.createElement('canvas');
+pcan.id = 'p';
+pcan.width = PW; pcan.height = PH_;
+pcan.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;image-rendering:pixelated;display:block';
+document.body.appendChild(pcan);
+const pctx = pcan.getContext('2d');
+const OVERLAY = S < 0.999;
+function layoutPanel() {
+  if (!OVERLAY) { pcan.style.display = 'none'; return; }
+  const r = canvas.getBoundingClientRect();
+  const sc = r.width / W;
+  pcan.style.left = r.left + 'px';
+  pcan.style.top = (r.top + PANEL_Y * sc) + 'px';
+  pcan.style.width = (W * sc) + 'px';
+  pcan.style.height = ((H - PANEL_Y) * sc) + 'px';
+}
+window.addEventListener('resize', layoutPanel);
+window.addEventListener('orientationchange', layoutPanel);
+setTimeout(layoutPanel, 0);
+
 const params = new URLSearchParams(location.search);
 const RAY = params.get('ray') !== '0';
 const render = (t, frame) => (RAY ? renderSceneRay(t, frame) : renderScene(t, frame));
@@ -29,7 +52,12 @@ function drawAt(t) {
   ctx.putImageData(scene, 0, 0);
   ctx.putImageData(panel, 0, PANEL_Y);
   let d = performance.now(); T.put = +(d - c).toFixed(2);
-  drawPanel(ctx, t);
+  if (OVERLAY) {
+    pctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawPanel(pctx, t, { W: PW, PANEL_Y: 0, PANEL_H: PH_, S: 1 });
+  } else {
+    drawPanel(ctx, t);
+  }
   T.panel = +(performance.now() - d).toFixed(2);
   if (t < 0.66) {
     const a = (1 - (t < 0.30 ? 0 : Math.min(1, Math.max(0, (t - 0.30) / 0.36)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (t - 0.30) / 0.36))))) * Math.min(1, t / 0.05);
@@ -58,7 +86,8 @@ if (bench > 0) {
     let c = performance.now(); T.comp += c - b;
     ctx.putImageData(scene, 0, 0); ctx.putImageData(panel, 0, PANEL_Y);
     let d = performance.now(); T.put += d - c;
-    drawPanel(ctx, t);
+    if (OVERLAY) { pctx.setTransform(1, 0, 0, 1, 0, 0); drawPanel(pctx, t, { W: PW, PANEL_Y: 0, PANEL_H: PH_, S: 1 }); }
+    else drawPanel(ctx, t);
     T.panel += performance.now() - d;
   }
   ctx.save();
