@@ -1,4 +1,6 @@
-import { W, H, PANEL_Y, SCENE_H, S, composite } from './engine.js';
+import * as ENGINE from './engine.js';
+const { W, H, PANEL_Y, SCENE_H, composite } = ENGINE;
+const S = ENGINE.S || 1;
 import { renderScene, DUR } from './timeline.js';
 import { renderSceneRay } from './ray.js';
 import { drawPanel } from './panel.js';
@@ -18,11 +20,17 @@ const fixed = params.has('t') ? parseFloat(params.get('t')) : null;
 
 function drawAt(t) {
   const frame = Math.round(t * 30);
+  const T = (typeof window !== 'undefined') ? (window.__ft || (window.__ft = {})) : {};
+  let a = performance.now();
   const img = render(t, frame);
+  let b = performance.now(); T.render = +(b - a).toFixed(2);
   composite(img, scene.data);
+  let c = performance.now(); T.comp = +(c - b).toFixed(2);
   ctx.putImageData(scene, 0, 0);
   ctx.putImageData(panel, 0, PANEL_Y);
+  let d = performance.now(); T.put = +(d - c).toFixed(2);
   drawPanel(ctx, t);
+  T.panel = +(performance.now() - d).toFixed(2);
   if (t < 0.66) {
     const a = (1 - (t < 0.30 ? 0 : Math.min(1, Math.max(0, (t - 0.30) / 0.36)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (t - 0.30) / 0.36))))) * Math.min(1, t / 0.05);
     ctx.save();
