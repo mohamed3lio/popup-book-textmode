@@ -375,8 +375,9 @@ export function renderSceneRay(t, frame) {
   const grid = GRID_FINE;
   const { cw, ch, cols, rows } = grid;
   const img = new Float32Array(SCENE_H * W * 3);
-  const cw2 = Math.ceil(cols / 2);
-  const cbuf = new Float32Array(cw2 * Math.ceil(rows / 2) * 3);
+  const BLK = 3;
+  const cw2 = Math.ceil(cols / BLK);
+  const cbuf = new Float32Array(cw2 * Math.ceil(rows / BLK) * 3);
 
   const warm = 0.10 + 0.60 * ease(seg(t, 7.0, 10.0));
   const purple = 0.22 + 0.95 * ease(seg(t, 5.4, 8.6));
@@ -394,7 +395,7 @@ export function renderSceneRay(t, frame) {
   for (let gy = 0; gy < rows; gy++) {
     const sy = (gy + 0.5) * ch;
     for (let gx = 0; gx < cols; gx++) {
-      if ((gx & 1) || (gy & 1)) continue;   // march a 2x2 block once, fill after
+      if ((gx % BLK) || (gy % BLK)) continue;   // march one cell per BLKxBLK block, fill after
       const sx = (gx + 0.5) * cw;
       // ray direction
       const ax = (sx - ccx) / f, ay = -(sy - ccy) / f;
@@ -543,15 +544,15 @@ export function renderSceneRay(t, frame) {
         }
       }
 
-      const ci = ((gy >> 1) * cw2 + (gx >> 1)) * 3;
+      const ci = (Math.floor(gy / BLK) * cw2 + Math.floor(gx / BLK)) * 3;
       cbuf[ci] = c[0] * lum; cbuf[ci + 1] = c[1] * lum; cbuf[ci + 2] = c[2] * lum;
     }
   }
   // fill every glyph cell from the 2x2 block colour, each with its own glyph
   for (let gy = 0; gy < rows; gy++) {
-    const gy2 = (gy >> 1) * cw2;
+    const gy2 = Math.floor(gy / BLK) * cw2;
     for (let gx = 0; gx < cols; gx++) {
-      const ci = (gy2 + (gx >> 1)) * 3;
+      const ci = (gy2 + Math.floor(gx / BLK)) * 3;
       const cr = cbuf[ci], cg = cbuf[ci + 1], cb = cbuf[ci + 2];
       if (cr + cg + cb < 1e-4) continue;
       const g = hash(gx, gy, frame) % NC;
