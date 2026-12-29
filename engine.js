@@ -158,33 +158,39 @@ function down(src, f) {
   return { img: out, ow, oh };
 }
 
-function boxblur(img, ow, oh, r) {
-  const tmp = new Float32Array(img.length);
-  const inv = 1 / (2 * r + 1);
+let _blurTmp = null;
+function boxblurInto(img, ow, oh, r, out) {
+  const n = ow * oh * 3;
+  if (!_blurTmp || _blurTmp.length !== n) _blurTmp = new Float32Array(n);
+  const tmp = _blurTmp;
+  const inv = 1 / (2 * r + 1), W3 = ow * 3;
   for (let y = 0; y < oh; y++) {
-    for (let c = 0; c < 3; c++) {
-      let sum = 0;
-      for (let i = -r; i <= r; i++) sum += img[(y * ow + Math.min(ow - 1, Math.max(0, i))) * 3 + c];
-      for (let x = 0; x < ow; x++) {
-        tmp[(y * ow + x) * 3 + c] = sum * inv;
-        const a = (y * ow + Math.min(ow - 1, Math.max(0, x + r + 1))) * 3 + c;
-        const b = (y * ow + Math.min(ow - 1, Math.max(0, x - r))) * 3 + c;
-        sum += img[a] - img[b];
-      }
+    const o = y * W3;
+    let s0 = 0, s1 = 0, s2 = 0;
+    for (let i = -r; i <= r; i++) {
+      const x = Math.min(ow - 1, Math.max(0, i)) * 3 + o;
+      s0 += img[x]; s1 += img[x + 1]; s2 += img[x + 2];
+    }
+    for (let x = 0; x < ow; x++) {
+      const q = o + x * 3;
+      tmp[q] = s0 * inv; tmp[q + 1] = s1 * inv; tmp[q + 2] = s2 * inv;
+      const a = Math.min(ow - 1, Math.max(0, x + r + 1)) * 3 + o;
+      const b = Math.max(0, x - r) * 3 + o;
+      s0 += img[a] - img[b]; s1 += img[a + 1] - img[b + 1]; s2 += img[a + 2] - img[b + 2];
     }
   }
-  const out = new Float32Array(img.length);
-  for (let x = 0; x < ow; x++) {
-    for (let c = 0; c < 3; c++) {
-      let sum = 0;
-      for (let i = -r; i <= r; i++) sum += tmp[(Math.min(oh - 1, Math.max(0, i)) * ow + x) * 3 + c];
-      for (let y = 0; y < oh; y++) {
-        out[(y * ow + x) * 3 + c] = sum * inv;
-        const a = (Math.min(oh - 1, Math.max(0, y + r + 1)) * ow + x) * 3 + c;
-        const b = (Math.min(oh - 1, Math.max(0, y - r)) * ow + x) * 3 + c;
-        sum += tmp[a] - tmp[b];
-      }
-    }
+  if (!boxblurInto._acc || boxblurInto._acc.length !== W3) boxblurInto._acc = new Float32Array(W3);
+  const acc = boxblurInto._acc;
+  acc.fill(0);
+  for (let i = -r; i <= r; i++) {
+    const y = Math.min(oh - 1, Math.max(0, i)) * W3;
+    for (let k = 0; k < W3; k++) acc[k] += tmp[y + k];
+  }
+  for (let y = 0; y < oh; y++) {
+    const o = y * W3;
+    for (let k = 0; k < W3; k++) out[o + k] = acc[k] * inv;
+    const ya = Math.min(oh - 1, y + r + 1) * W3, yb = Math.max(0, y - r) * W3;
+    for (let k = 0; k < W3; k++) acc[k] += tmp[ya + k] - tmp[yb + k];
   }
   return out;
 }
@@ -213,9 +219,11 @@ export function bloom(img, thr = 0.90, strength = [0.26, 0.18, 0.11]) {
       bright[q] = r * k2; bright[q + 1] = g * k2; bright[q + 2] = b * k2;
     }
   }
-  const b1 = boxblur(boxblur(bright, qw, qh, 7), qw, qh, 7);
+  if (!bloom._b1a) { bloom._b1a = new Float32Array(qw * qh * 3); bloom._b1b = new Float32Array(qw * qh * 3); }
+  const b1 = boxblurInto(boxblurInto(bright, qw, qh, 7, bloom._b1a), qw, qh, 7, bloom._b1b);
   const ow = qw >> 1, oh = qh >> 1;
-  const d8 = new Float32Array(ow * oh * 3);
+  if (!bloom._d8 || bloom._d8.length !== ow * oh * 3) bloom._d8 = new Float32Array(ow * oh * 3);
+  const d8 = bloom._d8;
   for (let j = 0; j < oh; j++) {
     for (let i = 0; i < ow; i++) {
       let r = 0, g = 0, b = 0;
@@ -227,7 +235,8 @@ export function bloom(img, thr = 0.90, strength = [0.26, 0.18, 0.11]) {
       d8[q] = r * 0.25; d8[q + 1] = g * 0.25; d8[q + 2] = b * 0.25;
     }
   }
-  const b2 = boxblur(boxblur(d8, ow, oh, 5), ow, oh, 5);
+  if (!bloom._b2a) { bloom._b2a = new Float32Array(ow * oh * 3); bloom._b2b = new Float32Array(ow * oh * 3); }
+  const b2 = boxblurInto(boxblurInto(d8, ow, oh, 5, bloom._b2a), ow, oh, 5, bloom._b2b);
   const gl = GLOW4;
   for (let j = 0; j < qh; j++) {
     for (let i = 0; i < qw; i++) {

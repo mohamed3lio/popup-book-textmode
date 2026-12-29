@@ -368,13 +368,17 @@ function drawLanterns(img, cam, t, frame, grid) {
 }
 
 const BCX = 0, BCY = 300, BCZ = 0, BR = 520;
+const NB = (() => { try { return new URLSearchParams(location.search).has('nb'); } catch (e) { return false; } })();
 
+let _IMG = null;
 export function renderSceneRay(t, frame) {
   const cam = camera(t);
   const az0 = Math.atan2(cam.eye[2], cam.eye[0]);
   const grid = GRID_FINE;
   const { cw, ch, cols, rows } = grid;
-  const img = new Float32Array(SCENE_H * W * 3);
+  if (!_IMG || _IMG.length !== SCENE_H * W * 3) _IMG = new Float32Array(SCENE_H * W * 3);
+  const img = _IMG;
+  img.fill(0);
   const BLK = 3;
   const cw2 = Math.ceil(cols / BLK);
   const cbuf = new Float32Array(cw2 * Math.ceil(rows / BLK) * 3);
@@ -565,6 +569,6 @@ export function renderSceneRay(t, frame) {
     }
   }
   drawLanterns(img, cam, t, frame, grid);
-  bloom(img, 0.90, [0.30, 0.24, 0.0]);
+  if (!NB) bloom(img, 0.90, [0.30, 0.24, 0.0]);
   return img;
 }
