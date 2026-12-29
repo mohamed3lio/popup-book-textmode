@@ -4,7 +4,7 @@
 export const S = (() => {
   try {
     const v = parseFloat(new URLSearchParams(location.search).get('s'));
-    return Math.min(1, Math.max(0.28, v > 0 ? v : 0.5));
+    return Math.min(1, Math.max(0.28, v > 0 ? v : 1));
   } catch (e) { return 0.5; }
 })();
 export const W = Math.round(1080 * S), H = Math.round(1920 * S), PANEL_Y = Math.round(1356 * S), SCENE_H = PANEL_Y;
@@ -277,16 +277,25 @@ export function background4(t, opt) {
 export function composite(img, data) {
   const u32 = new Uint32Array(data.buffer);
   const qw = QW;
-  for (let y = 0; y < SCENE_H; y++) {
+  for (let y = 0; y < SCENE_H; y += 4) {
     const qrow = Math.min(QH - 1, (y >> 2)) * qw * 3;
-    const row = y * W;
-    for (let x = 0; x < W; x++) {
-      const p = (row + x) * 3, q = qrow + (x >> 2) * 3;
-      let r = (img[p] + BG4[q] + GLOW4[q]) * 255;
-      let g = (img[p + 1] + BG4[q + 1] + GLOW4[q + 1]) * 255;
-      let b = (img[p + 2] + BG4[q + 2] + GLOW4[q + 2]) * 255;
-      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
-      u32[row + x] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+    const ymax = Math.min(4, SCENE_H - y);
+    for (let x = 0; x < W; x += 4) {
+      const q = qrow + (x >> 2) * 3;
+      const br = BG4[q] * 255, bg = BG4[q + 1] * 255, bb = BG4[q + 2] * 255;
+      const gr = GLOW4[q] * 255, gg = GLOW4[q + 1] * 255, gb = GLOW4[q + 2] * 255;
+      const xmax = Math.min(4, W - x);
+      for (let j = 0; j < ymax; j++) {
+        const row = (y + j) * W + x;
+        let p = row * 3;
+        for (let i = 0; i < xmax; i++, p += 3) {
+          let r = img[p] * 255 + br + gr;
+          let g2 = img[p + 1] * 255 + bg + gg;
+          let b = img[p + 2] * 255 + bb + gb;
+          r = r > 255 ? 255 : r; g2 = g2 > 255 ? 255 : g2; b = b > 255 ? 255 : b;
+          u32[row + i] = 0xff000000 | ((b | 0) << 16) | ((g2 | 0) << 8) | (r | 0);
+        }
+      }
     }
   }
 }
