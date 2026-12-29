@@ -1,6 +1,6 @@
 // Timeline, camera and frame assembly.
-import { W, SCENE_H, Cam, rasterize, background4, bloom, GRID_FINE, GRID_BIG, BG4, GLOW4 } from './engine.js';
-import * as S from './scene.js';
+import { W, SCENE_H, Cam, rasterize, background4, bloom, GRID_FINE, GRID_BIG, BG4, GLOW4 } from './engine.js?v=5';
+import * as S from './scene.js?v=5';
 
 export const FPS = 30, DUR = 15.0, NF = Math.round(FPS * DUR);
 

@@ -1,6 +1,6 @@
 // Bottom code panel: the listing that draws the scene, with a moving cursor line.
-import { W, H, PANEL_Y , S } from './engine.js';
-import { SRC } from './listing.js';
+import { W, H, PANEL_Y , S } from './engine.js?v=5';
+import { SRC } from './listing.js?v=5';
 
 const LINES = SRC.split('\n');
 if (LINES.length && LINES[0].trim() === '') LINES.shift();
