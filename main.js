@@ -83,6 +83,13 @@ function drawAt(t) {
   }
 }
 
+// Device check: watch the first frames at the current scale and, if the device
+// cannot hold 55 fps, drop one notch and reload. A device that keeps up never
+// reloads, so the default stays full resolution.
+const NOTCHES = [1, 0.75, 0.6, 0.5, 0.4, 0.34];
+const ADAPT = !params.has('t') && !params.has('bench');
+let adaptN = 0, adaptT0 = 0;
+
 const bench = params.has('bench') ? parseInt(params.get('bench'), 10) : 0;
 if (bench > 0) {
   drawAt(11.5);
@@ -127,6 +134,21 @@ if (bench > 0) {
     drawAt(at);
     fpsFrames++;
     if (now - fpsT0 >= 500) { fpsShown = Math.round((fpsFrames * 1000) / (now - fpsT0)); fpsFrames = 0; fpsT0 = now; }
+    if (ADAPT) {
+      if (adaptN === 5) adaptT0 = now;
+      adaptN++;
+      if (adaptN === 35) {
+        const fps = 30000 / Math.max(1, now - adaptT0);
+        if (fps < 55) {
+          const next = NOTCHES.find((v) => v < S - 1e-6);
+          if (next) {
+            const u = new URL(location.href);
+            u.searchParams.set('s', String(next));
+            location.replace(u.toString());
+          }
+        }
+      }
+    }
     if (showFps) {
       ctx.save();
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, 210, 54);
