@@ -286,9 +286,49 @@ export function background4(t, opt) {
   return out;
 }
 
+
+// Background + glow only, written with row templates: the two fields are constant
+// inside each 4x4 block, so a block costs one packed colour and four memcpy rows
+// instead of sixteen pixels of float maths. Glyph ink is drawn afterwards on top.
+export function fillBgGlow(data) {
+  const u32 = new Uint32Array(data.buffer);
+  const BW = W >> 2, BH = SCENE_H >> 2;
+  const tmpl = fillBgGlow._t && fillBgGlow._t.length === W ? fillBgGlow._t : (fillBgGlow._t = new Uint32Array(W));
+  for (let by = 0; by < BH; by++) {
+    const qrow = by * QW * 3;
+    for (let bx = 0; bx < BW; bx++) {
+      const q = qrow + bx * 3;
+      let r = BG4[q] * 255 + GLOW4[q] * 255;
+      let g = BG4[q + 1] * 255 + GLOW4[q + 1] * 255;
+      let b = BG4[q + 2] * 255 + GLOW4[q + 2] * 255;
+      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
+      const c = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+      const o = bx * 4;
+      tmpl[o] = c; tmpl[o + 1] = c; tmpl[o + 2] = c; tmpl[o + 3] = c;
+    }
+    for (let k = BW * 4; k < W; k++) tmpl[k] = tmpl[BW * 4 - 1];
+    const base = by * 4 * W;
+    u32.set(tmpl, base); u32.set(tmpl, base + W);
+    u32.set(tmpl, base + 2 * W); u32.set(tmpl, base + 3 * W);
+  }
+  // rows left over when SCENE_H is not a multiple of 4 (happens at s<1)
+  for (let y = BH * 4; y < SCENE_H; y++) {
+    const qrow = Math.min(QH - 1, y >> 2) * QW * 3;
+    for (let x = 0; x < W; x++) {
+      const q = qrow + (x >> 2) * 3;
+      let r = BG4[q] * 255 + GLOW4[q] * 255;
+      let g = BG4[q + 1] * 255 + GLOW4[q + 1] * 255;
+      let b = BG4[q + 2] * 255 + GLOW4[q + 2] * 255;
+      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
+      u32[y * W + x] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+    }
+  }
+}
+
 export function composite(img, data) {
   const u32 = new Uint32Array(data.buffer);
-  const qw = QW;
+  const f32 = new Uint32Array(img.buffer, img.byteOffset, img.length);
+  const qw = QW, W3 = W * 3;
   for (let y = 0; y < SCENE_H; y += 4) {
     const qrow = Math.min(QH - 1, (y >> 2)) * qw * 3;
     const ymax = Math.min(4, SCENE_H - y);
@@ -297,6 +337,34 @@ export function composite(img, data) {
       const br = BG4[q] * 255, bg = BG4[q + 1] * 255, bb = BG4[q + 2] * 255;
       const gr = GLOW4[q] * 255, gg = GLOW4[q + 1] * 255, gb = GLOW4[q + 2] * 255;
       const xmax = Math.min(4, W - x);
+      // Empty blocks are the common case: the scene is sparse glyph ink. A block is
+      // empty when every float word in it is bit-zero, so one OR pass skips the
+      // whole colour path and just stamps the (constant) background+glow colour.
+      if (xmax === 4 && ymax === 4) {
+        const r0 = (y * W + x) * 3;
+        const z = (f32[r0] | f32[r0 + 1] | f32[r0 + 2] | f32[r0 + 3] | f32[r0 + 4] | f32[r0 + 5]
+          | f32[r0 + 6] | f32[r0 + 7] | f32[r0 + 8] | f32[r0 + 9] | f32[r0 + 10] | f32[r0 + 11]
+          | f32[r0 + W3] | f32[r0 + W3 + 1] | f32[r0 + W3 + 2] | f32[r0 + W3 + 3] | f32[r0 + W3 + 4]
+          | f32[r0 + W3 + 5] | f32[r0 + W3 + 6] | f32[r0 + W3 + 7] | f32[r0 + W3 + 8]
+          | f32[r0 + W3 + 9] | f32[r0 + W3 + 10] | f32[r0 + W3 + 11]
+          | f32[r0 + W3 * 2] | f32[r0 + W3 * 2 + 1] | f32[r0 + W3 * 2 + 2] | f32[r0 + W3 * 2 + 3]
+          | f32[r0 + W3 * 2 + 4] | f32[r0 + W3 * 2 + 5] | f32[r0 + W3 * 2 + 6] | f32[r0 + W3 * 2 + 7]
+          | f32[r0 + W3 * 2 + 8] | f32[r0 + W3 * 2 + 9] | f32[r0 + W3 * 2 + 10] | f32[r0 + W3 * 2 + 11]
+          | f32[r0 + W3 * 3] | f32[r0 + W3 * 3 + 1] | f32[r0 + W3 * 3 + 2] | f32[r0 + W3 * 3 + 3]
+          | f32[r0 + W3 * 3 + 4] | f32[r0 + W3 * 3 + 5] | f32[r0 + W3 * 3 + 6] | f32[r0 + W3 * 3 + 7]
+          | f32[r0 + W3 * 3 + 8] | f32[r0 + W3 * 3 + 9] | f32[r0 + W3 * 3 + 10] | f32[r0 + W3 * 3 + 11]) >>> 0;
+        if (z === 0) {
+          let r = br + gr, g2 = bg + gg, b = bb + gb;
+          r = r > 255 ? 255 : r; g2 = g2 > 255 ? 255 : g2; b = b > 255 ? 255 : b;
+          const c = 0xff000000 | ((b | 0) << 16) | ((g2 | 0) << 8) | (r | 0);
+          const row = y * W + x;
+          u32[row] = c; u32[row + 1] = c; u32[row + 2] = c; u32[row + 3] = c;
+          u32[row + W] = c; u32[row + W + 1] = c; u32[row + W + 2] = c; u32[row + W + 3] = c;
+          u32[row + W * 2] = c; u32[row + W * 2 + 1] = c; u32[row + W * 2 + 2] = c; u32[row + W * 2 + 3] = c;
+          u32[row + W3] = c; u32[row + W3 + 1] = c; u32[row + W3 + 2] = c; u32[row + W3 + 3] = c;
+          continue;
+        }
+      }
       for (let j = 0; j < ymax; j++) {
         const row = (y + j) * W + x;
         let p = row * 3;

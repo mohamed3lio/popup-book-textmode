@@ -1,8 +1,8 @@
 import * as ENGINE from './engine.js';
-const { W, H, PANEL_Y, SCENE_H, composite } = ENGINE;
+const { W, H, PANEL_Y, SCENE_H, composite, fillBgGlow } = ENGINE;
 const S = ENGINE.S || 1;
 import { renderScene, DUR } from './timeline.js';
-import { renderSceneRay } from './ray.js';
+import { renderSceneRay, inkPass, inkCount } from './ray.js';
 import { drawPanel } from './panel.js';
 
 const canvas = document.getElementById('c');
@@ -38,6 +38,16 @@ setTimeout(layoutPanel, 0);
 
 const params = new URLSearchParams(location.search);
 const RAY = params.get('ray') !== '0';
+const INK = RAY && params.get('ink') !== '0';
+let TF = 0, TI = 0;
+const paint = (img) => {
+  if (!INK) { composite(img, scene.data); return; }
+  let a = performance.now();
+  fillBgGlow(scene.data);
+  let b = performance.now(); TF += b - a;
+  inkPass(scene.data);
+  TI += performance.now() - b;
+};
 const render = (t, frame) => (RAY ? renderSceneRay(t, frame) : renderScene(t, frame));
 const fixed = params.has('t') ? parseFloat(params.get('t')) : null;
 
@@ -47,7 +57,7 @@ function drawAt(t) {
   let a = performance.now();
   const img = render(t, frame);
   let b = performance.now(); T.render = +(b - a).toFixed(2);
-  composite(img, scene.data);
+  paint(img);
   let c = performance.now(); T.comp = +(c - b).toFixed(2);
   ctx.putImageData(scene, 0, 0);
   ctx.putImageData(panel, 0, PANEL_Y);
@@ -82,7 +92,7 @@ if (bench > 0) {
     let a = performance.now();
     const img = render(t, Math.round(t * 30));
     let b = performance.now(); T.render += b - a;
-    composite(img, scene.data);
+    paint(img);
     let c = performance.now(); T.comp += c - b;
     ctx.putImageData(scene, 0, 0); ctx.putImageData(panel, 0, PANEL_Y);
     let d = performance.now(); T.put += d - c;
@@ -96,6 +106,7 @@ if (bench > 0) {
   const f = (v) => (v / bench).toFixed(1);
   ctx.fillText('render ' + f(T.render) + '  comp ' + f(T.comp), 20, 60);
   ctx.fillText('put ' + f(T.put) + '  panel ' + f(T.panel), 20, 120);
+  ctx.fillText('fill ' + (TF / bench).toFixed(1) + '  inkdraw ' + (TI / bench).toFixed(1) + '  n ' + inkCount(), 20, 180);
   ctx.restore();
   document.title = 'ready';
 } else if (fixed !== null) {

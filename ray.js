@@ -1,6 +1,6 @@
 // SDF raymarch renderer: one ray per character cell, so every cell inside the
 // silhouette gets a glyph (this is how the reference reel is built).
-import { W, SCENE_H, GRID_FINE, background4, bloom } from './engine.js';
+import { W, SCENE_H, GRID_FINE, background4, bloom, BG4, GLOW4, QW } from './engine.js';
 import { camera, ease, seg } from './timeline.js';
 import { lanternList, seed } from './scene.js';
 
@@ -15,6 +15,14 @@ export const L = {
 const { TY1, LY0, LY1, RY0, RY1, R0, R1, KR, RR, BASE_HX, BASE_HZ, BASE_HY } = L;
 
 const NC = 94;
+// Ink pixel list: every pixel a splat touches, so the composite only has to visit
+// the pixels that carry glyph ink instead of the whole frame.
+let INKP = new Int32Array(1 << 20), INKN = 0;
+function inkPush(i) {
+  if (INKN === INKP.length) { const b = new Int32Array(INKP.length * 2); b.set(INKP); INKP = b; }
+  INKP[INKN++] = i;
+}
+export const inkCount = () => INKN;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const mix = (a, b, k) => a + (b - a) * k;
 
@@ -283,8 +291,10 @@ function splatGlyph(img, grid, gx, gy, r, g, b, gain, frame) {
   const off = grid.offs[gi], wt = grid.wts[gi];
   const base = (gy * grid.ch) * W + gx * grid.cw;
   for (let k = 0; k < off.length; k++) {
-    const p = (base + off[k]) * 3, w = wt[k] * gain;
+    const i = base + off[k];
+    const p = i * 3, w = wt[k] * gain;
     img[p] += w * r; img[p + 1] += w * g; img[p + 2] += w * b;
+    inkPush(i);
   }
 }
 
@@ -383,6 +393,7 @@ export function renderSceneRay(t, frame) {
   if (!_IMG || _IMG.length !== SCENE_H * W * 3) _IMG = new Float32Array(SCENE_H * W * 3);
   const img = _IMG;
   img.fill(0);
+  INKN = 0;
   const BLK = 3;
   const cw2 = Math.ceil(cols / BLK);
   const cbuf = new Float32Array(cw2 * Math.ceil(rows / BLK) * 3);
@@ -567,12 +578,36 @@ export function renderSceneRay(t, frame) {
       const off = grid.offs[g], wt = grid.wts[g];
       const base = (gy * ch) * W + gx * cw;
       for (let k = 0; k < off.length; k++) {
-        const p = (base + off[k]) * 3, w = wt[k];
+        const i = base + off[k];
+        const p = i * 3, w = wt[k];
         img[p] += w * cr; img[p + 1] += w * cg; img[p + 2] += w * cb;
+        inkPush(i);
       }
     }
   }
   drawLanterns(img, cam, t, frame, grid);
   if (!NB) bloom(img, 0.90, [0.30, 0.24, 0.0]);
   return img;
+}
+
+// Draw the glyph ink on top of the background the band fill already wrote: only
+// the listed pixels are touched, so the per-frame pixel count is the ink, not the frame.
+export function inkPass(data) {
+  const u32 = new Uint32Array(data.buffer);
+  const img = _IMG;
+  const n = INKN, Wq = W, qw = QW, bg4 = BG4, gl4 = GLOW4;
+  for (let k = 0; k < n; k++) {
+    const i = INKP[k];
+    const y = (i / Wq) | 0, x = i - y * Wq;
+    const q = (((y >> 2) * qw) + (x >> 2)) * 3;
+    const br = bg4[q] * 255 + gl4[q] * 255;
+    const bgc = bg4[q + 1] * 255 + gl4[q + 1] * 255;
+    const bb = bg4[q + 2] * 255 + gl4[q + 2] * 255;
+    const p = i * 3;
+    let r = img[p] * 255 + br;
+    let g = img[p + 1] * 255 + bgc;
+    let b = img[p + 2] * 255 + bb;
+    r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
+    u32[i] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+  }
 }
