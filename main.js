@@ -83,9 +83,8 @@ function drawAt(t) {
   }
 }
 
-// Device check: watch the first frames at the current scale and, if the device
-// cannot hold 55 fps, drop one notch and reload. A device that keeps up never
-// reloads, so the default stays full resolution.
+// Device check measures frames after the tower appears and drops resolution only below 55 fps.
+// A device that keeps up never reloads, so the default stays full resolution.
 const NOTCHES = [1, 0.75, 0.6, 0.5, 0.4, 0.34];
 const ADAPT = !params.has('t') && !params.has('bench');
 let adaptN = 0, adaptT0 = 0;
@@ -134,7 +133,7 @@ if (bench > 0) {
     drawAt(at);
     fpsFrames++;
     if (now - fpsT0 >= 500) { fpsShown = Math.round((fpsFrames * 1000) / (now - fpsT0)); fpsFrames = 0; fpsT0 = now; }
-    if (ADAPT) {
+    if (ADAPT && at > 7) {
       if (adaptN === 5) adaptT0 = now;
       adaptN++;
       if (adaptN === 35) {
