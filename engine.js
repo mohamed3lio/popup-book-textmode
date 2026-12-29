@@ -4,7 +4,7 @@
 export const S = (() => {
   try {
     const v = parseFloat(new URLSearchParams(location.search).get('s'));
-    return Math.min(1, Math.max(0.28, v > 0 ? v : 0.5));
+    return Math.min(1, Math.max(0.28, v > 0 ? v : 1));
   } catch (e) { return 0.5; }
 })();
 export const W = Math.round(1080 * S), H = Math.round(1920 * S), PANEL_Y = Math.round(1356 * S), SCENE_H = PANEL_Y;
