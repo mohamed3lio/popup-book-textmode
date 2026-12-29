@@ -274,6 +274,9 @@ const LIGHT = (() => { const v = [-0.42, 0.72, 0.55]; const n = Math.hypot(...v)
 const smoothstep = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 const rnd1 = (s) => { const x = Math.sin(s * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
 
+const EXP_LUT = (() => { const n = 1024, a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = Math.exp(-(i / n) * 8); return a; })();
+function fastExpNeg(x) { return x >= 8 ? 0 : EXP_LUT[(x * 128) | 0]; }
+
 function splatGlyph(img, grid, gx, gy, r, g, b, gain, frame) {
   if (gx < 0 || gy < 0 || gx >= grid.cols || gy >= grid.rows) return;
   const gi = hash(gx, gy, frame) % NC;
@@ -357,8 +360,9 @@ function drawLanterns(img, cam, t, frame, grid) {
         for (let gy2 = y0; gy2 < y1; gy2++) {
           for (let gx2 = x0; gx2 < x1; gx2++) {
             const px2 = (gx2 + 0.5) * cw - hsx, py2 = (gy2 + 0.5) * ch - hsy;
-            const e = Math.exp(-(px2 * px2 + py2 * py2) / (rr * rr * 0.9));
-            const a = e * flicker * heat * 6.0;
+            const q2 = (px2 * px2 + py2 * py2) / (rr * rr * 0.9);
+            if (q2 > 8) continue;
+            const a = fastExpNeg(q2) * flicker * heat * 6.0;
             if (a > 0.012) splatGlyph(img, grid, gx2, gy2, gr * a, gg * a, gb * a, 1.0, frame);
           }
         }
