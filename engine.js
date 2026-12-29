@@ -197,17 +197,18 @@ function boxblurInto(img, ow, oh, r, out) {
 
 let B_Q = null;
 export function bloom(img, thr = 0.90, strength = [0.26, 0.18, 0.11]) {
-  // bright pass sampled straight at quarter resolution (4 samples per 4x4 block)
+  // bright pass at 1/8 resolution: the glow is soft, so 8x8 blocks are plenty
   const qw = QW, qh = QH;
-  if (!B_Q || B_Q.length !== qw * qh * 3) B_Q = new Float32Array(qw * qh * 3);
-  const bright = B_Q;
-  for (let j = 0; j < qh; j++) {
-    const row = (j * 4) * W * 3;
-    for (let i = 0; i < qw; i++) {
-      const p0 = row + i * 12;
+  const bw = Math.max(2, qw >> 1), bh = Math.max(2, qh >> 1);
+  if (!bloom._b || bloom._b.length !== bw * bh * 3) bloom._b = new Float32Array(bw * bh * 3);
+  const bright = bloom._b;
+  for (let j = 0; j < bh; j++) {
+    const row = (j * 8) * W * 3;
+    for (let i = 0; i < bw; i++) {
+      const p0 = row + i * 24;
       let r = 0, g = 0, b = 0;
       for (let k = 0; k < 4; k++) {
-        const p = p0 + (k & 1) * 6 + (k >> 1) * W * 3;
+        const p = p0 + (k & 1) * 12 + (k >> 1) * W * 6;
         if (img[p] > r) r = img[p];
         if (img[p + 1] > g) g = img[p + 1];
         if (img[p + 2] > b) b = img[p + 2];
@@ -215,36 +216,38 @@ export function bloom(img, thr = 0.90, strength = [0.26, 0.18, 0.11]) {
       const m = r > g ? (r > b ? r : b) : (g > b ? g : b);
       let k2 = (m - thr) / (1 - thr);
       k2 = k2 < 0 ? 0 : k2 > 1 ? 1 : k2;
-      const q = (j * qw + i) * 3;
+      const q = (j * bw + i) * 3;
       bright[q] = r * k2; bright[q + 1] = g * k2; bright[q + 2] = b * k2;
     }
   }
-  if (!bloom._b1a) { bloom._b1a = new Float32Array(qw * qh * 3); bloom._b1b = new Float32Array(qw * qh * 3); }
-  const b1 = boxblurInto(boxblurInto(bright, qw, qh, 7, bloom._b1a), qw, qh, 7, bloom._b1b);
-  const ow = qw >> 1, oh = qh >> 1;
+  if (!bloom._b1a) { bloom._b1a = new Float32Array(bw * bh * 3); bloom._b1b = new Float32Array(bw * bh * 3); }
+  const b1 = boxblurInto(boxblurInto(bright, bw, bh, 4, bloom._b1a), bw, bh, 4, bloom._b1b);
+  const ow = Math.max(2, bw >> 1), oh = Math.max(2, bh >> 1);
   if (!bloom._d8 || bloom._d8.length !== ow * oh * 3) bloom._d8 = new Float32Array(ow * oh * 3);
   const d8 = bloom._d8;
   for (let j = 0; j < oh; j++) {
     for (let i = 0; i < ow; i++) {
       let r = 0, g = 0, b = 0;
       for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
-        const p = ((j * 2 + dy) * qw + (i * 2 + dx)) * 3;
-        r += bright[p]; g += bright[p + 1]; b += bright[p + 2];
+        const p = ((j * 2 + dy) * bw + (i * 2 + dx)) * 3;
+        r += b1[p]; g += b1[p + 1]; b += b1[p + 2];
       }
       const q = (j * ow + i) * 3;
       d8[q] = r * 0.25; d8[q + 1] = g * 0.25; d8[q + 2] = b * 0.25;
     }
   }
   if (!bloom._b2a) { bloom._b2a = new Float32Array(ow * oh * 3); bloom._b2b = new Float32Array(ow * oh * 3); }
-  const b2 = boxblurInto(boxblurInto(d8, ow, oh, 5, bloom._b2a), ow, oh, 5, bloom._b2b);
+  const b2 = boxblurInto(boxblurInto(d8, ow, oh, 3, bloom._b2a), ow, oh, 3, bloom._b2b);
   const gl = GLOW4;
   for (let j = 0; j < qh; j++) {
+    const sj = Math.min(bh - 1, j >> 1), sj2 = Math.min(oh - 1, j >> 2);
     for (let i = 0; i < qw; i++) {
       const q = (j * qw + i) * 3;
-      const q2 = (Math.min(oh - 1, j >> 1) * ow + Math.min(ow - 1, i >> 1)) * 3;
-      gl[q] = b1[q] * strength[0] + b2[q2] * strength[1];
-      gl[q + 1] = b1[q + 1] * strength[0] + b2[q2 + 1] * strength[1];
-      gl[q + 2] = b1[q + 2] * strength[0] + b2[q2 + 2] * strength[1];
+      const q1 = (sj * bw + Math.min(bw - 1, i >> 1)) * 3;
+      const q2 = (sj2 * ow + Math.min(ow - 1, i >> 2)) * 3;
+      gl[q] = b1[q1] * strength[0] + b2[q2] * strength[1];
+      gl[q + 1] = b1[q1 + 1] * strength[0] + b2[q2 + 1] * strength[1];
+      gl[q + 2] = b1[q1 + 2] * strength[0] + b2[q2 + 2] * strength[1];
     }
   }
   return gl;
